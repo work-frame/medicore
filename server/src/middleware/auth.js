@@ -6,7 +6,8 @@
 // - a deactivated account loses access on its next request
 // - a changed or reissued password ends every older session (auth_version)
 // - a role change applies immediately
-// A patient session can never pass requireStaff: it checks the session kind.
+// A patient session can never pass requireStaff (403), and a staff session can never
+// pass requirePatient (403): each checks the session kind first.
 
 import { pool } from '../db/pool.js';
 import { AppError } from '../errors.js';
@@ -17,9 +18,9 @@ export const CLINICAL_ROLES = Object.freeze(['nurse', 'doctor']);
 
 export async function requireStaff(req, res, next) {
   const principal = req.session?.principal;
-  if (!principal || principal.kind !== 'staff') {
-    throw new AppError(401, 'NOT_AUTHENTICATED', 'Please log in.');
-  }
+  if (!principal) throw new AppError(401, 'NOT_AUTHENTICATED', 'Please log in.');
+  // Logged in, but as a patient: they are known, just not allowed here.
+  if (principal.kind !== 'staff') throw new AppError(403, 'FORBIDDEN', 'This area is for clinic staff only.');
   const [[row]] = await pool.query(
     `SELECT id, staff_number, surname, first_name, role, is_active, auth_version, must_change_password
      FROM staff_users WHERE id = ?`,
@@ -62,4 +63,48 @@ export function staffOnly(...roles) {
   const chain = [requireStaff, requirePasswordChanged];
   if (roles.length > 0) chain.push(requireRole(...roles));
   return chain;
+}
+
+// ------------------------------------------------------------------ patients
+
+// Patient portal routes have no patient id in the URL or body at all: req.patient.id
+// always comes from the session. Student A has no way to even ask for Student B's data.
+export async function requirePatient(req, res, next) {
+  const principal = req.session?.principal;
+  if (!principal) throw new AppError(401, 'NOT_AUTHENTICATED', 'Please log in.');
+  if (principal.kind !== 'patient') throw new AppError(403, 'FORBIDDEN', 'This area is for patients only.');
+  const [[row]] = await pool.query(
+    `SELECT a.id AS account_id, a.is_active, a.auth_version, a.must_change_password,
+            p.id, p.clinic_number, p.matric_number, p.surname, p.first_name, p.other_names, p.photo_path
+     FROM patient_accounts a JOIN patients p ON p.id = a.patient_id
+     WHERE a.id = ?`,
+    [principal.accountId]
+  );
+  if (!row || !row.is_active || row.auth_version !== principal.authVersion) {
+    await destroySession(req);
+    throw new AppError(401, 'SESSION_ENDED', 'Your session has ended. Please log in again.');
+  }
+  req.patient = {
+    id: row.id,
+    accountId: row.account_id,
+    clinicNumber: row.clinic_number,
+    matricNumber: row.matric_number,
+    surname: row.surname,
+    firstName: row.first_name,
+    otherNames: row.other_names,
+    hasPhoto: Boolean(row.photo_path),
+    mustChangePassword: Boolean(row.must_change_password),
+  };
+  return next();
+}
+
+export function requirePatientPasswordChanged(req, res, next) {
+  if (req.patient.mustChangePassword) {
+    throw new AppError(403, 'PASSWORD_CHANGE_REQUIRED', 'Change your temporary password before continuing.');
+  }
+  return next();
+}
+
+export function patientOnly() {
+  return [requirePatient, requirePatientPasswordChanged];
 }

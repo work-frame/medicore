@@ -145,7 +145,7 @@ export async function registerPatient(input, staff, ip) {
 // ------------------------------------------------------------------ search
 
 // "MCU/2026/2027/12" also finds "MCU/2026/2027/0012": the last part is padded to 4 digits.
-function clinicNumberVariants(q) {
+export function clinicNumberVariants(q) {
   const compact = q.replace(/\s+/g, '').toUpperCase();
   const variants = new Set([compact]);
   const match = /^(.*\/)(\d{1,3})$/.exec(compact);
