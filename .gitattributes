@@ -1,0 +1,4 @@
+# Keep SQL and scripts with LF line endings on every OS, so migration checksums match.
+*.sql text eol=lf
+*.js  text eol=lf
+*.sh  text eol=lf
