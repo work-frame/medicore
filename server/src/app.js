@@ -14,6 +14,7 @@ import { prescriptionsRouter } from './prescriptions/prescriptions.routes.js';
 import { excuseSlipsRouter } from './excuseSlips/excuseSlips.routes.js';
 import { patientAuthRouter } from './auth/patientAuth.routes.js';
 import { portalRouter } from './portal/portal.routes.js';
+import { dashboardRouter } from './dashboard/dashboard.routes.js';
 
 // extraRoutes lets tests mount routes before the 404 handler. The app never uses it.
 export function createApp({ extraRoutes } = {}) {
@@ -47,6 +48,7 @@ export function createApp({ extraRoutes } = {}) {
   app.use('/api/auth/staff', staffAuthRouter);
   app.use('/api/auth/patient', patientAuthRouter);
   app.use('/api/patient/me', portalRouter);
+  app.use('/api/dashboard', dashboardRouter);
   app.use('/api/patients', patientsRouter);
   app.use('/api/visits', visitsRouter);
   app.use('/api', prescriptionsRouter);

@@ -1,0 +1,194 @@
+# MediCore API Specification
+
+**Status:** Frozen for the MVP demo (27 November 2026). Changing a path, field name or response shape after this date requires updating this document, the frontend and the tests in the same commit.
+**Base URL:** `/api` (development: `http://127.0.0.1:4000/api`)
+**Tests:** 118 integration tests against real MySQL (`npm test`)
+
+---
+
+## 1. Conventions
+
+### Requests
+
+- JSON bodies, `Content-Type: application/json`, max 100 KB.
+- **Every request that changes data** (`POST`, `PUT`) must carry an `Origin` header listed in `APP_ORIGINS`. Browsers do this automatically. Anything else gets `403 ORIGIN_REJECTED`.
+- Authentication is a session cookie (`medicore.sid`, or `__Host-medicore.sid` over HTTPS). It is `httpOnly`, so the frontend never reads it. Send requests with `credentials: 'include'`.
+- Unknown body fields are ignored. Text fields are trimmed.
+- Identifiers (clinic, matric, staff numbers) are stored upper-case; any case is accepted.
+- Dates are `YYYY-MM-DD`. Dose times sent by staff are **Lagos local time** `YYYY-MM-DDTHH:mm`, nothing else. Times returned by the API are UTC ISO strings (`2026-12-01T07:00:00.000Z`); the frontend displays them in Lagos time.
+
+### Responses
+
+Success:
+
+```json
+{ "data": { ... } }
+```
+
+Error:
+
+```json
+{ "error": { "code": "VALIDATION_ERROR", "message": "Some fields are missing or invalid.", "details": [ { "field": "dateOfBirth", "message": "Date of birth must be in the past." } ] } }
+```
+
+`message` is written for the person using the screen and can be shown as-is. `code` is for program logic. `details` appears on validation errors and on `409` duplicates.
+
+### Status codes
+
+| Code | Meaning | Frontend action |
+|---|---|---|
+| 200 / 201 | Success / created | |
+| 400 | Invalid input (`VALIDATION_ERROR`, `WRONG_PASSWORD`, `SAME_PASSWORD`, `WEAK_PASSWORD`) | Show field messages |
+| 401 | Not logged in, or session ended (`NOT_AUTHENTICATED`, `SESSION_ENDED`, `INVALID_CREDENTIALS`, `TEMP_PASSWORD_EXPIRED`) | Go to login |
+| 403 | Logged in but not allowed (`FORBIDDEN`, `PASSWORD_CHANGE_REQUIRED`, `ORIGIN_REJECTED`) | `PASSWORD_CHANGE_REQUIRED` → change-password screen; otherwise show message |
+| 404 | Not found, including malformed ids | Show "not found" |
+| 409 | Conflicts with current state (duplicates, closed visits, used-up doses) | Show message; for duplicates, offer `details.existing…` record |
+| 429 | Too many failed logins (`TOO_MANY_ATTEMPTS`) | Show message |
+| 500 | Unexpected (`INTERNAL_ERROR`); details only in server logs | Show generic error |
+
+### Roles
+
+`admin`, `receptionist`, `nurse`, `doctor`, `pharmacist` (staff) and patients. Every staff route also refuses a user who still has a temporary password (`403 PASSWORD_CHANGE_REQUIRED`), except change-password, me and logout.
+
+---
+
+## 2. Health
+
+| Method | Path | Who | Response `data` |
+|---|---|---|---|
+| GET | `/health` | Anyone | `{ status: "ok" }` or `503 { status: "unavailable" }` |
+
+## 3. Staff authentication `/auth/staff`
+
+| Method | Path | Body | Response `data` |
+|---|---|---|---|
+| POST | `/login` | `{ staffNumber, password }` | `{ staff, mustChangePassword }` |
+| POST | `/change-password` | `{ currentPassword, newPassword }` (min 10, must not contain staff number) | `{ message }` |
+| GET | `/me` | | `{ staff, mustChangePassword }` |
+| POST | `/logout` | | `{ message }` |
+
+`staff` = `{ id, staffNumber, surname, firstName, role }`. Wrong password, unknown staff number and deactivated account all return the same `401 INVALID_CREDENTIALS`.
+
+## 4. Dashboard
+
+| Method | Path | Who | Response `data` |
+|---|---|---|---|
+| GET | `/dashboard` | Any staff | `{ date, todaysVisits, openVisits, pendingConsultations, activeTreatments, dosesDueToday, todaysAppointments }` |
+
+## 5. Patients `/patients`
+
+| Method | Path | Who | Body / query | Response `data` |
+|---|---|---|---|---|
+| POST | `/` | Receptionist, admin | see below | `201 { patient, portalAccount }` |
+| GET | `/search` | Any staff | `?q=` (2–100 chars) `&page=1&pageSize=20` (max 50) | `{ matchType, results, page, pageSize, total, totalPages }` |
+| GET | `/:id` | Any staff | | `{ patient, portalAccount, visits }` |
+| PUT | `/:id/digitization` | Nurse, doctor | `{ status: "not_digitized" \| "partial" \| "complete" }` | `{ patient }` |
+
+**Register body:**
+
+```json
+{
+  "registrationPath": "new | existing_card",
+  "clinicNumber": "required for existing_card, forbidden for new",
+  "patientType": "student | staff",
+  "matricNumber": "students, optional (freshers)",
+  "staffNumber": "staff patients, required",
+  "surname": "", "firstName": "", "otherNames": "optional",
+  "sex": "male | female",
+  "dateOfBirth": "YYYY-MM-DD",
+  "phone": "optional"
+}
+```
+
+`portalAccount` (students only, `null` for staff) = `{ loginWith: [clinicNumber, matricNumber?], temporaryPassword, expiresAt }`. **The temporary password appears in this response only** (`Cache-Control: no-store`). Show it once; never store it.
+
+Duplicates return `409 CLINIC_NUMBER_EXISTS | MATRIC_NUMBER_EXISTS | STAFF_NUMBER_EXISTS` with `details.existingPatient`.
+
+`patient` summary = `{ id, clinicNumber, patientType, matricNumber, staffNumber, surname, firstName, otherNames, sex, dateOfBirth, hasPhoto, digitizationStatus }`. The record view adds `phone`.
+
+Search: `matchType` is `identifier` (exact clinic, matric or staff number; `MCU/2026/2027/17` finds `.../0017`) or `name` (one word: surname or first name prefix; two words: either order).
+
+Record `visits[]` = `{ id, status, checkedInAt, closedAt, closeReason }`, plus `diagnosis` for nurses and doctors only.
+
+## 6. Visits `/visits`
+
+| Method | Path | Who | Body / query | Response `data` |
+|---|---|---|---|---|
+| POST | `/` | Receptionist, admin | `{ patientId }` | `201 { visit }`; `409 OPEN_VISIT_EXISTS` with `details.openVisit` |
+| GET | `/` | Any staff | `?status=open\|completed\|cancelled &date=YYYY-MM-DD\|today &patientId=` (none given: all open) | `{ visits, total, truncated }` (max 200) |
+| GET | `/:id` | Any staff | | see below |
+| POST | `/:id/vitals` | Nurse, doctor | `{ temperatureC?, systolicBp?, diastolicBp?, pulseBpm?, weightKg? }` | `201 { vitals }` |
+| PUT | `/:id/consultation` | Doctor | `{ presentingComplaint, findings?, diagnosis?, treatmentPlan? }` | `201` created / `200` updated `{ consultation }` |
+| POST | `/:id/complete` | Doctor | | `{ visit }`; `409 CONSULTATION_REQUIRED` |
+| POST | `/:id/cancel` | Receptionist, nurse, doctor | `{ reason }` | `{ visit }`; `409 CONSULTATION_EXISTS` |
+
+`visit` = `{ id, patientId, status, checkedInAt, checkedInBy, closedAt, closedBy, closeReason }`. List items add `patient`, `vitalsCount`, `hasConsultation`.
+
+`GET /:id` returns `{ visit, patient, excuseSlips }` for everyone, plus `prescriptions` for nurses, doctors and pharmacists, plus `vitals` and `consultation` for nurses and doctors.
+
+Vitals limits (typing-error guards, not clinical ranges): temperature 30–45 °C, systolic 50–260, diastolic 30–160 (systolic must be higher; send both or neither), pulse 20–250, weight 1–300 kg. At least one reading.
+
+A closed visit refuses vitals and consultation changes with `409 VISIT_CLOSED`.
+
+## 7. Prescriptions and doses
+
+| Method | Path | Who | Body / query | Response `data` |
+|---|---|---|---|---|
+| POST | `/visits/:id/prescriptions` | Doctor | `{ drugName, dose, frequencyType: "scheduled"\|"as_needed", timesPerDay (1–6, scheduled only), durationDays (1–90), instructions? }` | `201 { prescription }` |
+| GET | `/prescriptions` | Pharmacist, doctor, nurse | `?status=active` (default) `\|completed\|discontinued` | `{ prescriptions }` with `patient`, `visitId`, `progress` |
+| GET | `/prescriptions/:id` | Pharmacist, doctor, nurse | | `{ prescription, patient, doses, progress }` |
+| POST | `/prescriptions/:id/doses` | Pharmacist | `{ times: ["YYYY-MM-DDTHH:mm", ...] }` (Lagos time) | `201 { doses, progress }` |
+| POST | `/prescriptions/:id/complete` | Pharmacist | | `{ prescription }`; `409 DOSES_OUTSTANDING` |
+| POST | `/prescriptions/:id/discontinue` | Doctor | `{ reason }` | `{ prescription, dosesCancelled }` |
+| GET | `/doses` | Pharmacist | `?date=today\|YYYY-MM-DD &status=scheduled` (default) | `{ date, doses }` with `drugName`, `dose`, `instructions`, `patient` |
+| POST | `/doses/:id/given` | Pharmacist | | `{ dose }` |
+| POST | `/doses/:id/missed` | Pharmacist | | `{ dose }` |
+| PUT | `/doses/:id` | Pharmacist | `{ scheduledAt: "YYYY-MM-DDTHH:mm" }` | `{ dose }` |
+
+`progress` = `{ given, missed, remaining, total }`; cancelled doses are never counted.
+
+Conflicts: `TOO_MANY_DOSES` (more than timesPerDay × durationDays), `DOSE_TIME_TAKEN`, `AS_NEEDED_NO_SCHEDULE`, `DOSE_ALREADY_RECORDED`, `PRESCRIPTION_ENDED`.
+
+## 8. Excuse slips (doctor only)
+
+| Method | Path | Body | Response `data` |
+|---|---|---|---|
+| POST | `/visits/:id/excuse-slips` | `{ startsOn, endsOn }` | `201 { slip }`; `409 CONSULTATION_REQUIRED \| VISIT_CANCELLED` |
+| POST | `/excuse-slips/:id/end-early` | `{ endsOn }` (earlier than current, not before start) | `{ slip }`; `409 NOT_EARLIER \| BEFORE_START \| SLIP_REVOKED` |
+| POST | `/excuse-slips/:id/revoke` | `{ reason }` | `{ slip }` |
+
+`slip` = `{ id, referenceCode, startsOn, endsOn, issuedBy, issuedAt, revoked, revokedAt, revokeReason }`.
+
+## 9. Patient authentication `/auth/patient`
+
+| Method | Path | Body | Response `data` |
+|---|---|---|---|
+| POST | `/login` | `{ identifier, password }` (matric or clinic number) | `{ patient, mustChangePassword }` |
+| POST | `/change-password` | `{ currentPassword, newPassword }` (min 10, must not contain matric or clinic number) | `{ message }` |
+| GET | `/me` | | `{ patient, mustChangePassword }` |
+| POST | `/logout` | | `{ message }` |
+
+## 10. Patient portal `/patient/me` (read-only)
+
+No patient id is ever sent: everything comes from the session. All routes return `403 PASSWORD_CHANGE_REQUIRED` until the temporary password is changed. A staff session gets `403`.
+
+| Method | Path | Response `data` |
+|---|---|---|
+| GET | `/` | `{ patient: { clinicNumber, matricNumber, surname, firstName, otherNames, hasPhoto } }` |
+| GET | `/medications` | `{ medications: [{ drugName, dose, frequencyType, timesPerDay, durationDays, instructions, status, prescribedAt, endedAt, doses: [{ scheduledAt, status }], progress }] }` |
+| GET | `/excuse-slips` | `{ slips: [{ referenceCode, patientName, matricNumber, clinicNumber, hasPhoto, startsOn, endsOn, status: "upcoming"\|"current"\|"ended", issuedBy, issuedAt }] }` (revoked slips hidden) |
+| GET | `/appointments` | `{ appointments: [{ scheduledAt, purpose, status, doctor }] }` |
+| GET | `/registration-progress` | `{ completed, total, steps: [{ name, description, done, completedAt }] }` |
+
+Never returned to patients: diagnoses, findings, treatment plans, vitals, discontinuation reasons.
+
+---
+
+## 11. Not in the MVP API
+
+| Feature | Status |
+|---|---|
+| Staff endpoints to create appointments and tick registration steps | Priority 2 |
+| Correcting a closed visit's consultation (with reason) | After the demo |
+| **Staff account management** (admin creates staff, changes roles, deactivates, reissues passwords) | **Priority 1 (FR-AUTH-04), not built yet.** Next backend block. First admin via `npm run create-admin` |
+| Photo upload | v2 |
