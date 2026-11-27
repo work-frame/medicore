@@ -2,6 +2,8 @@
 //
 //   POST /         register a patient            receptionist, admin
 //   GET  /search   search by identifier or name  any active staff member
+//   GET  /:id      the patient's record          any staff (diagnoses: nurse, doctor)
+//   PUT  /:id/digitization   set digitization status   nurse, doctor
 //
 // Identifiers are stored upper-case and trimmed, so "mcu/23/csc/1043 " and
 // "MCU/23/CSC/1043" are the same student.
@@ -9,9 +11,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { AppError } from '../errors.js';
-import { staffOnly } from '../middleware/auth.js';
+import { CLINICAL_ROLES, staffOnly } from '../middleware/auth.js';
+import { idParam } from '../lib/params.js';
 import { validateBody } from '../middleware/validate.js';
-import { registerPatient, searchPatients } from './patients.service.js';
+import { getPatientRecord, registerPatient, searchPatients, setDigitizationStatus } from './patients.service.js';
 
 export const patientsRouter = Router();
 
@@ -111,3 +114,24 @@ patientsRouter.get('/search', ...staffOnly(), async (req, res) => {
   const { q, page, pageSize } = parsed.data;
   res.json({ data: await searchPatients(q, page, pageSize, req.staff, req.ip) });
 });
+
+// Registered after /search, so "search" is never mistaken for an id.
+patientsRouter.get('/:id', ...staffOnly(), async (req, res) => {
+  res.json({ data: await getPatientRecord(idParam(req.params.id, 'Patient'), req.staff, req.ip, CLINICAL_ROLES) });
+});
+
+const digitizationSchema = z.object({
+  status: z.enum(['not_digitized', 'partial', 'complete'], {
+    message: 'Status must be not_digitized, partial or complete.',
+  }),
+});
+
+patientsRouter.put(
+  '/:id/digitization',
+  ...staffOnly(...CLINICAL_ROLES),
+  validateBody(digitizationSchema),
+  async (req, res) => {
+    const patient = await setDigitizationStatus(idParam(req.params.id, 'Patient'), req.body.status, req.staff, req.ip);
+    res.json({ data: { patient } });
+  }
+);

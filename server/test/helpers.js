@@ -50,6 +50,7 @@ export function client() {
   return {
     get: (path) => call('GET', path),
     post: (path, body, opts) => call('POST', path, body, opts),
+    put: (path, body, opts) => call('PUT', path, body, opts),
     login: (staffNumber, password) => call('POST', '/api/auth/staff/login', { staffNumber, password }),
   };
 }

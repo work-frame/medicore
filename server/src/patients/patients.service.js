@@ -216,3 +216,75 @@ export async function searchPatients(q, page, pageSize, staff, ip) {
     totalPages: Math.max(1, Math.ceil(total / pageSize)),
   };
 }
+
+// ------------------------------------------------------------------ patient record
+
+// The record staff open before treating someone (acceptance criteria 7 and 8).
+// Every staff member sees identity, contact, portal status and the visit list.
+// Only nurses and doctors also see each visit's diagnosis. Viewing is audited.
+export async function getPatientRecord(patientId, staff, ip, clinicalRoles) {
+  const [[row]] = await pool.query(`SELECT ${SUMMARY_COLUMNS}, phone FROM patients WHERE id = ?`, [patientId]);
+  if (!row) throw new AppError(404, 'NOT_FOUND', 'Patient not found.');
+  const clinical = clinicalRoles.includes(staff.role);
+
+  const [[account]] = await pool.query(
+    'SELECT is_active, must_change_password FROM patient_accounts WHERE patient_id = ?',
+    [patientId]
+  );
+  const [visits] = await pool.query(
+    `SELECT v.id, v.status, v.checked_in_at, v.closed_at, v.close_reason, c.diagnosis
+     FROM visits v LEFT JOIN consultations c ON c.visit_id = v.id
+     WHERE v.patient_id = ? ORDER BY v.checked_in_at DESC, v.id DESC LIMIT 100`,
+    [patientId]
+  );
+
+  await writeAudit(null, {
+    actorType: ActorType.STAFF,
+    actorId: staff.id,
+    eventType: AuditEvent.PATIENT_RECORD_VIEWED,
+    entityType: 'patient',
+    entityId: patientId,
+    newValues: { clinical_details: clinical },
+    ip,
+  });
+
+  return {
+    patient: { ...toSummary(row), phone: row.phone },
+    portalAccount: account
+      ? { active: Boolean(account.is_active), mustChangePassword: Boolean(account.must_change_password) }
+      : null,
+    visits: visits.map((v) => ({
+      id: v.id,
+      status: v.status,
+      checkedInAt: v.checked_in_at?.toISOString() ?? null,
+      closedAt: v.closed_at?.toISOString() ?? null,
+      closeReason: v.close_reason,
+      ...(clinical ? { diagnosis: v.diagnosis } : {}),
+    })),
+  };
+}
+
+// Only a nurse or doctor may declare how much of the paper history is digitized,
+// and the database requires their name and the time (chk_patient_digitization_actor).
+export async function setDigitizationStatus(patientId, status, staff, ip) {
+  return withTransaction(async (conn) => {
+    const [[row]] = await conn.query('SELECT digitization_status FROM patients WHERE id = ? FOR UPDATE', [patientId]);
+    if (!row) throw new AppError(404, 'NOT_FOUND', 'Patient not found.');
+    await conn.query(
+      `UPDATE patients SET digitization_status = ?, digitization_updated_by = ?, digitization_updated_at = UTC_TIMESTAMP()
+       WHERE id = ?`,
+      [status, staff.id, patientId]
+    );
+    await writeAudit(conn, {
+      actorType: ActorType.STAFF,
+      actorId: staff.id,
+      eventType: AuditEvent.DIGITIZATION_STATUS_CHANGED,
+      entityType: 'patient',
+      entityId: patientId,
+      oldValues: { digitization_status: row.digitization_status },
+      newValues: { digitization_status: status },
+      ip,
+    });
+    return toSummary(await findOne(conn, 'id', patientId));
+  });
+}

@@ -12,6 +12,9 @@ import { pool } from '../db/pool.js';
 import { AppError } from '../errors.js';
 import { destroySession } from '../session.js';
 
+// Roles allowed to see diagnoses and clinical notes (permission matrix).
+export const CLINICAL_ROLES = Object.freeze(['nurse', 'doctor']);
+
 export async function requireStaff(req, res, next) {
   const principal = req.session?.principal;
   if (!principal || principal.kind !== 'staff') {
