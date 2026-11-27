@@ -14,6 +14,8 @@ import { ActorType, AuditEvent } from '../audit/events.js';
 import { CLINICAL_ROLES } from '../middleware/auth.js';
 import { clinicDayRangeUtc, toIso } from '../lib/clinicTime.js';
 import { toSummary } from '../patients/patients.service.js';
+import { prescriptionsForVisit } from '../prescriptions/prescriptions.service.js';
+import { slipsForVisit } from '../excuseSlips/excuseSlips.service.js';
 
 const audit = (conn, staff, ip, eventType, entityType, entityId, extra = {}) =>
   writeAudit(conn, { actorType: ActorType.STAFF, actorId: staff.id, eventType, entityType, entityId, ip, ...extra });
@@ -133,8 +135,9 @@ export async function listVisits({ status, date }) {
 
 // ------------------------------------------------------------------ one visit
 
-// Everyone on staff may see the visit and patient. Only nurses and doctors see the
-// consultation. Viewing is audited, because it is access to a medical record.
+// Everyone on staff sees the visit, patient and excuse slips (slips carry no diagnosis).
+// Nurses, doctors and pharmacists see prescriptions. Only nurses and doctors see
+// vitals and the consultation. Viewing is audited: it is access to a medical record.
 export async function getVisit(visitId, staff, ip) {
   const [[visit]] = await pool.query('SELECT * FROM visits WHERE id = ?', [visitId]);
   if (!visit) throw new AppError(404, 'NOT_FOUND', 'Visit not found.');
@@ -148,6 +151,10 @@ export async function getVisit(visitId, staff, ip) {
     result.vitals = vitals.map(vitalsView);
     result.consultation = consultationView(consultation);
   }
+  if (clinical || staff.role === 'pharmacist') {
+    result.prescriptions = await prescriptionsForVisit(visitId);
+  }
+  result.excuseSlips = await slipsForVisit(visitId);
   await audit(null, staff, ip, AuditEvent.VISIT_VIEWED, 'visit', visitId, { newValues: { clinical_details: clinical } });
   return result;
 }
