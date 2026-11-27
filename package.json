@@ -18,7 +18,9 @@
     "create-admin": "node server/scripts/create-admin.js",
     "dev": "node --watch server/src/index.js",
     "start": "node server/src/index.js",
-    "test": "node --test --test-concurrency=1 \"server/test/**/*.test.js\""
+    "test": "node --import ./server/test/setup-env.js --test --test-concurrency=1 \"server/test/**/*.test.js\"",
+    "db:test-prepare": "node database/setup/prepare-test-db.js",
+    "pretest": "npm run db:test-prepare --silent"
   },
   "dependencies": {
     "argon2": "^0.45.2",

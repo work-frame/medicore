@@ -1,8 +1,8 @@
 # MediCore API Specification
 
-**Status:** Frozen for the MVP demo (27 November 2026). Changing a path, field name or response shape after this date requires updating this document, the frontend and the tests in the same commit.
+**Status:** Frozen for the MVP demo (27 November 2026, final backend freeze). Changing a path, field name or response shape after this date requires updating this document, the frontend and the tests in the same commit.
 **Base URL:** `/api` (development: `http://127.0.0.1:4000/api`)
-**Tests:** 125 integration tests against real MySQL (`npm test`)
+**Tests:** 131 integration tests against a separate MySQL test database, `medicore_test`, rebuilt from the migrations before every run (`npm test`)
 
 ---
 
@@ -99,6 +99,7 @@ Not included: reactivating an account, editing names or staff numbers.
 | GET | `/search` | Any staff | `?q=` (2–100 chars) `&page=1&pageSize=20` (max 50) | `{ matchType, results, page, pageSize, total, totalPages }` |
 | GET | `/:id` | Any staff | | `{ patient, portalAccount, visits }` |
 | PUT | `/:id/digitization` | Nurse, doctor | `{ status: "not_digitized" \| "partial" \| "complete" }` | `{ patient }` |
+| POST | `/:id/reissue-password` | Receptionist, admin | | `201` account created / `200` reissued `{ created, portalAccount }`; `409 NO_PORTAL_ACCOUNT` (staff patient) `\| ACCOUNT_INACTIVE` |
 
 **Register body:**
 
@@ -117,6 +118,8 @@ Not included: reactivating an account, editing names or staff numbers.
 ```
 
 `portalAccount` (students only, `null` for staff) = `{ loginWith: [clinicNumber, matricNumber?], temporaryPassword, expiresAt }`. **The temporary password appears in this response only** (`Cache-Control: no-store`). Show it once; never store it.
+
+**Reissue** gives a student a new temporary password (72 hours, must be changed at login) and ends their existing sessions. A student with no portal account, such as a seeded demo student, gets one created. Staff patients never have portal accounts.
 
 Duplicates return `409 CLINIC_NUMBER_EXISTS | MATRIC_NUMBER_EXISTS | STAFF_NUMBER_EXISTS` with `details.existingPatient`.
 
@@ -208,4 +211,3 @@ Never returned to patients: diagnoses, findings, treatment plans, vitals, discon
 | Correcting a closed visit's consultation (with reason) | After the demo |
 | Photo upload | v2 |
 | Reactivating a staff account; editing staff names | After the demo |
-| Receptionist reissuing a **patient's** lost temporary password (business rule "Accounts and temporary passwords" 3) | Not built. Workaround for the demo: none needed unless a test student loses theirs |

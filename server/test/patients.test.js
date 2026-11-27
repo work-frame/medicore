@@ -271,3 +271,63 @@ describe('search', () => {
     assert.equal(values.query, surname);
   });
 });
+
+describe('portal password issue and reissue', () => {
+  const login = (identifier, password) => client().post('/api/auth/patient/login', { identifier, password });
+
+  test('only receptionists and admins may issue portal passwords', async () => {
+    const created = (await receptionist.post('/api/patients', student())).body.data.patient;
+    for (const role of ['doctor', 'nurse', 'pharmacist']) {
+      const res = await (await activeStaffClient(role)).post(`/api/patients/${created.id}/reissue-password`);
+      assert.equal(res.status, 403, role);
+    }
+    assert.equal((await (await activeStaffClient('admin')).post(`/api/patients/${created.id}/reissue-password`)).status, 200);
+  });
+
+  test('staff patients and unknown patients are refused', async () => {
+    const staffPatient = (await receptionist.post('/api/patients', student({ patientType: 'staff', matricNumber: '', staffNumber: randomTag('STF-') }))).body.data.patient;
+    const res = await receptionist.post(`/api/patients/${staffPatient.id}/reissue-password`);
+    assert.equal(res.status, 409);
+    assert.equal(res.body.error.code, 'NO_PORTAL_ACCOUNT');
+    assert.equal((await receptionist.post('/api/patients/999999999/reissue-password')).status, 404);
+  });
+
+  test('a student without an account (e.g. seeded) gets one created', async () => {
+    const [[staffRow]] = await pool.query('SELECT id FROM staff_users LIMIT 1');
+    const clinicNumber = randomTag('SEED/');
+    const [r] = await pool.query(
+      `INSERT INTO patients (patient_type, clinic_number, surname, first_name, sex, date_of_birth, registered_by)
+       VALUES ('student', ?, 'Zseeded', 'Ada', 'female', '2005-05-05', ?)`,
+      [clinicNumber, staffRow.id]
+    );
+    const res = await receptionist.post(`/api/patients/${r.insertId}/reissue-password`);
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.created, true);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const ok = await login(clinicNumber, res.body.data.portalAccount.temporaryPassword);
+    assert.equal(ok.body.data.mustChangePassword, true);
+  });
+
+  test('reissue: old password and old sessions stop working; new password forces a change; nothing secret is audited', async () => {
+    const { patient, portalAccount } = (await receptionist.post('/api/patients', student())).body.data;
+    const phone = client();
+    await phone.post('/api/auth/patient/login', { identifier: patient.clinicNumber, password: portalAccount.temporaryPassword });
+    await phone.post('/api/auth/patient/change-password', { currentPassword: portalAccount.temporaryPassword, newPassword: 'Student-Pass-2026' });
+    assert.equal((await phone.get('/api/patient/me')).status, 200);
+
+    const res = await receptionist.post(`/api/patients/${patient.id}/reissue-password`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.created, false);
+    const fresh = res.body.data.portalAccount.temporaryPassword;
+
+    assert.equal((await phone.get('/api/patient/me')).body.error.code, 'SESSION_ENDED');
+    assert.equal((await login(patient.clinicNumber, 'Student-Pass-2026')).status, 401);
+    const again = await login(patient.matricNumber, fresh);
+    assert.equal(again.body.data.mustChangePassword, true);
+
+    const [rows] = await pool.query(
+      "SELECT new_values FROM audit_logs WHERE event_type = 'password_issued' AND entity_type = 'patient_account' ORDER BY id DESC LIMIT 1"
+    );
+    assert.ok(!JSON.stringify(rows).includes(fresh));
+  });
+});

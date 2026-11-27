@@ -4,6 +4,7 @@
 //   GET  /search   search by identifier or name  any active staff member
 //   GET  /:id      the patient's record          any staff (diagnoses: nurse, doctor)
 //   PUT  /:id/digitization   set digitization status   nurse, doctor
+//   POST /:id/reissue-password   new portal password (creates the account if missing)   receptionist, admin
 //
 // Identifiers are stored upper-case and trimmed, so "mcu/23/csc/1043 " and
 // "MCU/23/CSC/1043" are the same student.
@@ -14,7 +15,9 @@ import { AppError } from '../errors.js';
 import { CLINICAL_ROLES, staffOnly } from '../middleware/auth.js';
 import { idParam } from '../lib/params.js';
 import { validateBody } from '../middleware/validate.js';
-import { getPatientRecord, registerPatient, searchPatients, setDigitizationStatus } from './patients.service.js';
+import {
+  getPatientRecord, issuePortalPassword, registerPatient, searchPatients, setDigitizationStatus,
+} from './patients.service.js';
 
 export const patientsRouter = Router();
 
@@ -135,3 +138,9 @@ patientsRouter.put(
     res.json({ data: { patient } });
   }
 );
+
+patientsRouter.post('/:id/reissue-password', ...staffOnly('receptionist', 'admin'), async (req, res) => {
+  const result = await issuePortalPassword(idParam(req.params.id, 'Patient'), req.staff, req.ip);
+  res.set('Cache-Control', 'no-store'); // the temporary password is in this response only
+  res.status(result.created ? 201 : 200).json({ data: result });
+});

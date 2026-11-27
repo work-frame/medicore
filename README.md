@@ -10,7 +10,7 @@ Clinic management system for McPherson University Clinic.
 |---|---|
 | Database schema (15 tables, constraints, privileges) | Built and verified |
 | Migration runner, reset, seed, first-admin script | Built and verified |
-| Express API | Not started (planned) |
+| Express API (131 integration tests) | Built and verified; contract in [`docs/API_SPECIFICATION.md`](docs/API_SPECIFICATION.md) |
 | React staff and patient portals | Not started (planned) |
 
 Design documents live in [`docs/`](docs/). Start with [`docs/database-design.md`](docs/database-design.md).
@@ -82,6 +82,8 @@ The admin comes from `npm run create-admin`, never from the seed.
 | `npm run db:seed` | Loads fictional demo data; skips anything already present | Development only |
 | `npm run db:reset` | **Deletes all data**, rebuilds the database and reseeds it | Development only; asks you to type the database name |
 | `npm run create-admin` | Creates the first administrator | Once, after setup or a reset |
+| `npm run dev` | Starts the API on http://127.0.0.1:4000, restarting on changes | While developing |
+| `npm test` | Rebuilds the separate `medicore_test` database, then runs every API test against it. Never touches your dev data | Before every commit |
 
 ## Rules for contributors
 

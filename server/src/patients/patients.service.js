@@ -288,3 +288,69 @@ export async function setDigitizationStatus(patientId, status, staff, ip) {
     return toSummary(await findOne(conn, 'id', patientId));
   });
 }
+
+// ------------------------------------------------------------------ portal password
+
+// Issues a new temporary password for a student's portal account, creating the account
+// if the student has none (for example the seeded demo students). The new password is
+// returned once and never stored or audited in plain text. Existing sessions end
+// (auth_version) and the student must change it at the next login.
+export async function issuePortalPassword(patientId, staff, ip) {
+  const temporaryPassword = generateTemporaryPassword();
+  const passwordHash = await hashPassword(temporaryPassword); // before the transaction: Argon2 is slow
+  return withTransaction(async (conn) => {
+    const [[patient]] = await conn.query(
+      'SELECT id, patient_type, clinic_number, matric_number FROM patients WHERE id = ? FOR UPDATE',
+      [patientId]
+    );
+    if (!patient) throw new AppError(404, 'NOT_FOUND', 'Patient not found.');
+    if (patient.patient_type !== 'student') {
+      throw new AppError(409, 'NO_PORTAL_ACCOUNT', 'Staff patients do not have portal accounts.');
+    }
+    const [[account]] = await conn.query('SELECT id, is_active FROM patient_accounts WHERE patient_id = ? FOR UPDATE', [
+      patientId,
+    ]);
+    if (account && !account.is_active) {
+      throw new AppError(409, 'ACCOUNT_INACTIVE', 'This portal account is deactivated.');
+    }
+
+    let accountId;
+    if (account) {
+      accountId = account.id;
+      await conn.query(
+        `UPDATE patient_accounts
+         SET password_hash = ?, must_change_password = TRUE,
+             temporary_password_expires_at = UTC_TIMESTAMP() + INTERVAL ? HOUR, auth_version = auth_version + 1
+         WHERE id = ?`,
+        [passwordHash, TEMP_PASSWORD_TTL_HOURS, accountId]
+      );
+    } else {
+      const [r] = await conn.query(
+        `INSERT INTO patient_accounts (patient_id, password_hash, must_change_password, temporary_password_expires_at, created_by)
+         VALUES (?, ?, TRUE, UTC_TIMESTAMP() + INTERVAL ? HOUR, ?)`,
+        [patientId, passwordHash, TEMP_PASSWORD_TTL_HOURS, staff.id]
+      );
+      accountId = r.insertId;
+      await writeAudit(conn, {
+        actorType: ActorType.STAFF, actorId: staff.id, eventType: AuditEvent.PATIENT_ACCOUNT_CREATED,
+        entityType: 'patient_account', entityId: accountId, newValues: { patient_id: patientId }, ip,
+      });
+    }
+    await writeAudit(conn, {
+      actorType: ActorType.STAFF, actorId: staff.id, eventType: AuditEvent.PASSWORD_ISSUED,
+      entityType: 'patient_account', entityId: accountId, newValues: { patient_id: patientId }, ip,
+    });
+    const [[{ expiresAt }]] = await conn.query(
+      'SELECT temporary_password_expires_at AS expiresAt FROM patient_accounts WHERE id = ?',
+      [accountId]
+    );
+    return {
+      created: !account,
+      portalAccount: {
+        loginWith: [patient.clinic_number, patient.matric_number].filter(Boolean),
+        temporaryPassword,
+        expiresAt: expiresAt.toISOString(),
+      },
+    };
+  });
+}

@@ -130,8 +130,41 @@ describe('safety rules', () => {
     assert.equal((await admin.post(`/api/staff/${id}/reissue-password`)).body.error.code, 'SELF_CHANGE');
   });
 
-  // The "last active admin" rule (LAST_ADMIN) is not tested here. Through the API it can
-  // only trigger when two admins deactivate each other at the same moment, and testing
-  // that requires every other admin in the dev database to be inactive, including the
-  // real one created with create-admin. Tests must never disable real accounts.
+  // Runs in medicore_test, so switching off every other admin is safe.
+  async function onlyTheseAdminsActive(...clients) {
+    const ids = await Promise.all(clients.map(myId));
+    await pool.query("UPDATE staff_users SET is_active = FALSE WHERE role = 'admin' AND id NOT IN (?)", [ids]);
+    return ids;
+  }
+  const activeAdmins = async () =>
+    (await pool.query("SELECT COUNT(*) AS n FROM staff_users WHERE role = 'admin' AND is_active = TRUE"))[0][0].n;
+
+  test('two admins deactivating each other at the same moment: exactly one admin remains, no deadlock', async () => {
+    const a = await activeStaffClient('admin');
+    const b = await activeStaffClient('admin');
+    const [aId, bId] = await onlyTheseAdminsActive(a, b);
+    const results = await Promise.all([
+      a.post(`/api/staff/${bId}/deactivate`, { reason: 'Race test' }),
+      b.post(`/api/staff/${aId}/deactivate`, { reason: 'Race test' }),
+    ]);
+    const statuses = results.map((r) => r.status).sort();
+    assert.equal(statuses[0], 200, JSON.stringify(results.map((r) => r.body)));
+    assert.ok([401, 409].includes(statuses[1]), `loser got ${statuses[1]}`);
+    assert.ok(results.every((r) => r.status !== 500), 'no deadlock error');
+    assert.equal(await activeAdmins(), 1);
+  });
+
+  test('two admins demoting each other at the same moment: exactly one admin remains', async () => {
+    const a = await activeStaffClient('admin');
+    const b = await activeStaffClient('admin');
+    const [aId, bId] = await onlyTheseAdminsActive(a, b);
+    const results = await Promise.all([
+      a.put(`/api/staff/${bId}/role`, { role: 'nurse' }),
+      b.put(`/api/staff/${aId}/role`, { role: 'nurse' }),
+    ]);
+    const statuses = results.map((r) => r.status).sort();
+    assert.deepEqual(statuses, [200, 409], JSON.stringify(results.map((r) => r.body)));
+    assert.equal(results.find((r) => r.status === 409).body.error.code, 'LAST_ADMIN');
+    assert.equal(await activeAdmins(), 1);
+  });
 });

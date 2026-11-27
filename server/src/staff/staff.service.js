@@ -40,11 +40,16 @@ async function lockStaff(conn, id) {
   return row;
 }
 
-// Locks every active admin row, so two admins demoting each other at the same moment
-// cannot both succeed: the second waits, then sees only one admin left.
-async function requireAnotherAdmin(conn, id) {
-  const [admins] = await conn.query("SELECT id FROM staff_users WHERE role = 'admin' AND is_active = TRUE FOR UPDATE");
-  if (!admins.some((a) => a.id !== id)) {
+// Locks every active admin row, ALWAYS before the target row and always in id order.
+// One fixed lock order means two admins acting on each other at the same moment can
+// never deadlock: the second simply waits, then sees the first one's committed change.
+async function lockActiveAdmins(conn) {
+  const [rows] = await conn.query("SELECT id FROM staff_users WHERE role = 'admin' AND is_active = TRUE ORDER BY id FOR UPDATE");
+  return rows.map((r) => r.id);
+}
+
+function requireAnotherAdmin(activeAdminIds, id) {
+  if (!activeAdminIds.some((a) => a !== id)) {
     throw new AppError(409, 'LAST_ADMIN', 'MediCore must keep at least one active administrator.');
   }
 }
@@ -84,9 +89,10 @@ export async function createStaff(input, admin, ip) {
 export async function changeRole(id, role, admin, ip) {
   refuseSelf(admin, id, 'change the role of');
   return withTransaction(async (conn) => {
+    const admins = await lockActiveAdmins(conn);
     const row = await lockStaff(conn, id);
     if (row.role === role) return staffView(row);
-    if (row.role === 'admin' && row.is_active) await requireAnotherAdmin(conn, id);
+    if (row.role === 'admin' && row.is_active) requireAnotherAdmin(admins, id);
     await conn.query('UPDATE staff_users SET role = ? WHERE id = ?', [role, id]);
     await audit(conn, admin, ip, AuditEvent.STAFF_ROLE_CHANGED, id, { oldValues: { role: row.role }, newValues: { role } });
     return staffView(await lockStaff(conn, id));
@@ -96,9 +102,10 @@ export async function changeRole(id, role, admin, ip) {
 export async function deactivate(id, reason, admin, ip) {
   refuseSelf(admin, id, 'deactivate');
   return withTransaction(async (conn) => {
+    const admins = await lockActiveAdmins(conn);
     const row = await lockStaff(conn, id);
     if (!row.is_active) throw new AppError(409, 'ALREADY_INACTIVE', 'This account is already deactivated.');
-    if (row.role === 'admin') await requireAnotherAdmin(conn, id);
+    if (row.role === 'admin') requireAnotherAdmin(admins, id);
     await conn.query('UPDATE staff_users SET is_active = FALSE, auth_version = auth_version + 1 WHERE id = ?', [id]);
     await audit(conn, admin, ip, AuditEvent.STAFF_DEACTIVATED, id, { reason });
     return staffView(await lockStaff(conn, id));

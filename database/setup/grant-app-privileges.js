@@ -3,7 +3,8 @@
 //
 // Usage: npm run db:grant
 //
-// Safe to run again: it first removes every privilege the app user has, then grants
+// Safe to run again: it first removes the app user's privileges on THIS database's
+// tables only (never on other databases, such as the test database), then grants
 // the list below. If a migration adds a table that is not in the list, this script
 // stops, so every new table gets a deliberate privilege decision.
 
@@ -60,7 +61,16 @@ async function main() {
       );
     }
 
-    await conn.query(`REVOKE ALL PRIVILEGES, GRANT OPTION FROM ${account}`);
+    // Only this database's existing table grants. A global REVOKE ALL would also strip
+    // the app user's privileges on the other database (dev vs test).
+    const [granted] = await conn.query(
+      `SELECT DISTINCT TABLE_NAME AS name FROM information_schema.TABLE_PRIVILEGES
+       WHERE GRANTEE = ? AND TABLE_SCHEMA = ?`,
+      [`'${appUser}'@'%'`, database]
+    );
+    for (const { name } of granted) {
+      await conn.query(`REVOKE ALL PRIVILEGES ON \`${database}\`.\`${name}\` FROM ${account}`);
+    }
 
     for (const table of tables) {
       const privileges = TABLE_PRIVILEGES[table];
