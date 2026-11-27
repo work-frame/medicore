@@ -1,0 +1,49 @@
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "tailwindcss";
+
+/*
+  MediCore design tokens.
+  - One accent: clinical teal (brand-*). Used for primary actions, active nav and the logo.
+  - One neutral family: slate (cool). Never mix in warm greys.
+  - Status colours (red, amber, emerald) only for real state: errors, warnings, success.
+  - Radius rule: controls (buttons, inputs, nav items) rounded-lg; panels and cards rounded-xl.
+*/
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --color-brand-50: #eef8f6;
+  --color-brand-100: #d5efea;
+  --color-brand-200: #a9ded5;
+  --color-brand-500: #14857a;
+  --color-brand-600: #0f766e;
+  --color-brand-700: #0c5f59;
+  --color-brand-800: #0a4b47;
+  --color-brand-900: #083a37;
+  --color-brand-950: #052624;
+
+  --color-canvas: #f5f7f8;
+}
+
+html {
+  background: var(--color-canvas);
+  color: var(--color-slate-900);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "ss01", "cv11";
+}
+
+/* Visible keyboard focus everywhere: clinic staff often use Tab and Enter. */
+:focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
