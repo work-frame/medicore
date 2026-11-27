@@ -1,6 +1,6 @@
 # MediCore Database Design
 
-**Status:** ER diagram approved. Identity tables approved. Clinical tables (all six) approved. Portal and system tables not yet designed.
+**Status:** All 15 tables approved. Migration plan in review.
 **Database:** MySQL 8.4 (8.4.13 confirmed locally in Docker)
 **Last updated:** 27 November 2026
 
@@ -135,7 +135,7 @@ erDiagram
                                     bigint completed_by FK }
     audit_logs { bigint id PK }
     system_settings { varchar setting_key PK }
-    clinic_number_sequences { varchar session PK }
+    clinic_number_sequences { char academic_session PK }
 ```
 
 ---
@@ -497,20 +497,253 @@ CHECK (
 
 ---
 
-## 7. Not yet designed
+## 7. Portal tables (approved)
 
-- Portal: `appointments`, `registration_steps`, `patient_registration_progress`
-- System: `audit_logs`, `system_settings`, `clinic_number_sequences`
-- Migration strategy
+### 7.1 `appointments`
 
-Decided ahead of design:
-- `registration_steps` gets `is_active` and `sort_order`; steps with progress are deactivated, never deleted
-- `patient_registration_progress` is unique on (`patient_id`, `step_id`)
-- `audit_logs` needs `old_values` (JSON), `new_values` (JSON) and `reason`
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `id` | BIGINT UNSIGNED | No | PK |
+| `patient_id` | BIGINT UNSIGNED | No | FK → `patients.id` |
+| `doctor_id` | BIGINT UNSIGNED | No | FK → `staff_users.id` |
+| `scheduled_at` | DATETIME | No | |
+| `purpose` | VARCHAR(255) | Yes | e.g. "Registration medical". Shown to the patient, so never a diagnosis |
+| `status` | VARCHAR(20) | No | Default `scheduled`. `CHECK (status IN ('scheduled','attended','missed','cancelled'))` |
+| `resolved_by` | BIGINT UNSIGNED | Yes | FK → `staff_users.id` |
+| `resolved_at` | DATETIME | Yes | |
+| `active_doctor_id` | BIGINT UNSIGNED | Yes | Generated: `IF(status = 'scheduled', doctor_id, NULL)` STORED |
+| `created_by` | BIGINT UNSIGNED | No | FK → `staff_users.id` |
+| `created_at`, `updated_at` | DATETIME | No | |
+
+**Constraint `chk_appointment_resolution`:** `scheduled` has both resolution fields NULL; `attended`, `missed` and `cancelled` have both filled.
+
+**Double booking.** Unique (`active_doctor_id`, `scheduled_at`) blocks two scheduled appointments for one doctor at the identical time. It does **not** block overlaps such as 10:00 and 10:05; that needs appointment durations, which are clinic policy we do not have.
+
+**Enforced in the backend:**
+- Transitions only from `scheduled` to a terminal status. A cancelled appointment never becomes attended.
+- `doctor_id` belongs to an active staff user with role `doctor`.
+- `resolved_by` and `created_by` come from the session.
+
+**Indexes:** unique (`active_doctor_id`, `scheduled_at`); (`patient_id`, `scheduled_at`) for the patient's list; (`status`, `scheduled_at`) for upcoming appointments on the dashboard.
+
+Linking an attended appointment to its visit is v2.
+
+### 7.2 `registration_steps`
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `id` | BIGINT UNSIGNED | No | PK |
+| `name` | VARCHAR(100) | No | Unique |
+| `description` | VARCHAR(255) | Yes | |
+| `sort_order` | SMALLINT UNSIGNED | No | |
+| `is_active` | BOOLEAN | No | Default TRUE |
+| `created_at`, `updated_at` | DATETIME | No | |
+
+Seeded by migration with the five placeholder steps from the requirements document.
+
+**Enforced in the backend:** the last active step cannot be deactivated, so progress never divides by zero.
+
+### 7.3 `patient_registration_progress`
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `id` | BIGINT UNSIGNED | No | PK |
+| `patient_id` | BIGINT UNSIGNED | No | FK → `patients.id` |
+| `step_id` | BIGINT UNSIGNED | No | FK → `registration_steps.id`, `ON DELETE RESTRICT` |
+| `completed_by` | BIGINT UNSIGNED | No | FK → `staff_users.id` |
+| `completed_at` | DATETIME | No | Default current time |
+| `created_at`, `updated_at` | DATETIME | No | |
+
+**Unique** (`patient_id`, `step_id`).
+
+**Rules:**
+- A row exists only for a completed step. No row means pending.
+- **Progress** = completed rows for active steps ÷ number of active steps. A deactivated step's completion rows stay stored but do not count; if the step is reactivated, they count again.
+- **Undoing a tick** deletes the row. This is the only delete in the application. It requires a reason, and the delete plus a `registration_step_undone` audit row (with the old `patient_id`, `step_id`, `completed_by`, `completed_at` in `old_values`) run in one transaction.
 
 ---
 
-## 8. Decisions log and open questions
+## 8. System tables (approved)
+
+### 8.1 `audit_logs`
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `id` | BIGINT UNSIGNED | No | PK |
+| `occurred_at` | DATETIME(3) | No | Default `CURRENT_TIMESTAMP(3)`, millisecond precision |
+| `actor_type` | VARCHAR(10) | No | `CHECK (actor_type IN ('staff','patient','system','anonymous'))` |
+| `actor_id` | BIGINT UNSIGNED | Yes | No foreign key, on purpose |
+| `event_type` | VARCHAR(50) | No | From one central constants module in the backend |
+| `entity_type` | VARCHAR(50) | Yes | e.g. `consultation` |
+| `entity_id` | BIGINT UNSIGNED | Yes | |
+| `old_values` | JSON | Yes | |
+| `new_values` | JSON | Yes | |
+| `reason` | VARCHAR(500) | Yes | Required for corrections and undo actions (backend) |
+| `ip_address` | VARCHAR(45) | Yes | Fits IPv6 |
+
+**No `updated_at`.** Rows never change. This is the one deliberate exception to the timestamp convention.
+
+**Actor types:**
+- `staff`, `patient`: a logged-in user; `actor_id` is their id.
+- `system`: MediCore acting on its own, such as the `create-admin` script. `actor_id` NULL.
+- `anonymous`: an unauthenticated attempt, such as a failed login. `actor_id` NULL; `ip_address` recorded.
+
+**Event names** use `noun_verb` in the past tense: `patient_created`, `consultation_corrected`, `prescription_discontinued`, `excuse_slip_revoked`, `registration_step_undone`, `login_failed`. Routes never invent names; they import them from the constants module.
+
+**Never written to `old_values` or `new_values`:** password hashes, temporary passwords, session IDs.
+
+**Indexes:** (`entity_type`, `entity_id`, `occurred_at`) for a record's history; (`actor_type`, `actor_id`, `occurred_at`) for one person's actions; (`event_type`, `occurred_at`) for event reports such as failed logins.
+
+### 8.2 `system_settings`
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `setting_key` | VARCHAR(50) | No | PK |
+| `setting_value` | VARCHAR(255) | No | |
+| `updated_by` | BIGINT UNSIGNED | Yes | FK → `staff_users.id`. NULL for seeded defaults |
+| `created_at`, `updated_at` | DATETIME | No | |
+
+Allowed keys (whitelisted in the backend; admin-only; every change audited):
+
+| Key | Seeded demo value |
+|---|---|
+| `clinic_number_prefix` | `MCU` |
+| `current_academic_session` | `2026/2027` |
+
+Both are demo values. Confirm the real prefix and the university's academic calendar before any real registration.
+
+### 8.3 `clinic_number_sequences`
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `academic_session` | CHAR(9) | No | PK. `CHECK (academic_session REGEXP '^[0-9]{4}/[0-9]{4}$')` |
+| `last_serial` | INT UNSIGNED | No | Default 0 |
+| `created_at`, `updated_at` | DATETIME | No | |
+
+Named `academic_session`, not `session`, to avoid confusion with login sessions.
+
+**Issuing a clinic number** (all inside the transaction that inserts the patient):
+
+1. Create or increment the counter:
+   ```sql
+   INSERT INTO clinic_number_sequences (academic_session, last_serial)
+   VALUES (?, 1)
+   ON DUPLICATE KEY UPDATE last_serial = last_serial + 1;
+   ```
+2. Read it back, locked:
+   ```sql
+   SELECT last_serial FROM clinic_number_sequences
+   WHERE academic_session = ? FOR UPDATE;
+   ```
+3. Build the number: prefix + session + serial padded to at least 4 digits, e.g. `MCU/2026/2027/0413`.
+4. Insert the patient.
+5. Commit. Any failure rolls back the counter too.
+
+This does not use `LAST_INSERT_ID()`, which returns a stale value on the first insert of a session. A second receptionist registering at the same moment waits on the row lock and receives the next serial.
+
+---
+
+## 9. Migration plan (in review)
+
+### 9.1 Layout
+
+```
+database/
+├── setup/
+│   └── create-database-and-users.js   run once per machine, as MySQL root
+├── migrations/
+│   ├── 001_create_staff_users.sql
+│   ├── ...
+│   └── 018_create_sessions.sql
+├── seeds/
+│   └── demo-data.js                   fictional data, development only
+└── migrate.js                         the runner
+```
+
+### 9.2 Migration order
+
+Foreign keys require parent tables first.
+
+| File | Contents |
+|---|---|
+| `001_create_staff_users.sql` | |
+| `002_create_patients.sql` | |
+| `003_create_patient_accounts.sql` | |
+| `004_create_visits.sql` | |
+| `005_create_vital_signs.sql` | |
+| `006_create_consultations.sql` | |
+| `007_create_prescriptions.sql` | |
+| `008_create_medication_doses.sql` | |
+| `009_create_excuse_slips.sql` | |
+| `010_create_appointments.sql` | |
+| `011_create_registration_steps.sql` | |
+| `012_create_patient_registration_progress.sql` | |
+| `013_create_audit_logs.sql` | |
+| `014_create_system_settings.sql` | |
+| `015_create_clinic_number_sequences.sql` | |
+| `016_seed_system_settings.sql` | Prefix and current session demo values |
+| `017_seed_registration_steps.sql` | Five placeholder steps |
+| `018_create_sessions.sql` | Session store table, using the schema documented by `express-mysql-session`, so the app user never needs `CREATE` |
+
+**Migrations hold schema and the reference data the app cannot run without.** Fictional patients and staff live in `seeds/`, never in migrations.
+
+### 9.3 The runner (`database/migrate.js`)
+
+- Uses `mysql2`, which the app needs anyway. No migration library.
+- Creates `schema_migrations` (`version`, `filename`, `checksum`, `applied_at`) if missing.
+- Reads `migrations/` in filename order and applies each file not yet recorded, one at a time.
+- Records each file with a SHA-256 checksum after it succeeds.
+- **Stops with an error if an applied file's checksum has changed.** This enforces the rule: never edit an applied migration; fixes go in a new file.
+- Stops at the first failure and records nothing for the failed file.
+- Opens its own connection with `multipleStatements: true`. The application's connection never enables that option, because it makes SQL injection more damaging.
+
+### 9.4 Failures and transactions
+
+**MySQL does not roll back DDL.** `CREATE TABLE` commits immediately, so a file with three `CREATE TABLE` statements that fails on the third leaves the first two behind. Two rules keep this safe:
+
+1. **One table per migration file.** MySQL 8 makes a single `CREATE TABLE` atomic: it either fully exists or does not.
+2. **Seed files contain only `INSERT` statements,** so they run inside a transaction and roll back on failure.
+
+### 9.5 Rollback
+
+**No down migrations in the MVP.** Down scripts are rarely tested, and running one against clinical data can destroy records.
+
+- **Before real data exists (now until approval):** `npm run db:reset` drops the database and re-runs every migration and the demo seed. It refuses to run unless `NODE_ENV=development`.
+- **After real data exists:** forward-only. Every fix is a new migration, reviewed before it runs.
+
+### 9.6 Database users and grants
+
+`create-database-and-users.js` runs once as MySQL root, reading passwords from `.env`:
+
+| User | Privileges | Used by |
+|---|---|---|
+| `medicore_migrator` | All privileges on `medicore` | `migrate.js` only |
+| `medicore_app` | Per-table grants below | The Express app |
+
+`medicore_app` grants, applied after migrations by `npm run db:grant`:
+
+| Tables | Privileges |
+|---|---|
+| All application tables except below | `SELECT`, `INSERT`, `UPDATE` |
+| `audit_logs` | `SELECT`, `INSERT` |
+| `patient_registration_progress`, `sessions` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| `schema_migrations` | none |
+
+**`DELETE` is granted only where the design deletes rows.** The database itself refuses to delete a patient, consultation, prescription or audit row, even if the application has a bug.
+
+### 9.7 Commands
+
+| Command | Does | When |
+|---|---|---|
+| `npm run db:setup` | Creates database and both users | Once per machine |
+| `npm run db:migrate` | Applies pending migrations | After every pull |
+| `npm run db:grant` | Applies `medicore_app` grants | After migrations that add tables |
+| `npm run db:seed` | Loads fictional demo data | Development only |
+| `npm run db:reset` | Drop, migrate, grant, seed | Development only |
+
+---
+
+## 10. Decisions log and open questions
 
 | # | Item | Status |
 |---|---|---|
@@ -532,6 +765,13 @@ Decided ahead of design:
 | D16 | Doctor may discontinue at any point; remaining doses become `cancelled` | Decided |
 | D17 | Excuse slips: separate end-early and revoke actions | Decided |
 | D18 | Visit statuses stay at three; `cancelled` requires `close_reason` | Decided |
+| D19 | Appointments: four statuses; exact-time double booking blocked, overlaps not | Decided |
+| D20 | Undoing a registration step deletes the row, with reason and audit in one transaction | Decided |
+| D21 | `event_type` values live in one backend constants module, no CHECK | Decided |
+| D22 | `anonymous` actor type for unauthenticated attempts | Decided |
+| D23 | Clinic number issued with upsert + `SELECT ... FOR UPDATE`, no `LAST_INSERT_ID()` | Decided |
+| D24 | Plain numbered SQL migrations with a small `mysql2` runner, forward-only | Proposed |
+| D25 | Separate migrator and app MySQL users; `DELETE` granted only where the design deletes | Proposed |
 | A1 | Phone is optional at registration | Demo assumption; confirm with clinic |
 | A2 | Sex values are `male` and `female` | Demo assumption; confirm against clinic form |
 | A3 | One consultation per visit | Demo assumption |
@@ -539,5 +779,6 @@ Decided ahead of design:
 | A5 | Vital sign plausibility ranges | Demo assumption; confirm with clinic |
 | A6 | `cancelled` covers visits opened in error and patients who left | Demo assumption |
 | A7 | Prescription duration capped at 90 days, frequency at 6 per day | Demo assumption |
+| A8 | Clinic number prefix `MCU` and session `2026/2027` | Demo values; confirm with clinic and academic calendar |
 | Q1 | Meaning of the clinic number prefix | Open; stored in `system_settings` |
 | Q2 | Does the serial restart each session? | Open; unique full string works either way |
