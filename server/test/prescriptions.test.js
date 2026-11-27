@@ -165,9 +165,25 @@ describe('dose schedule', () => {
     assert.equal(res.status, 403);
   });
 
-  test('bad or far-off times are refused', async () => {
+  test('00:30 in Lagos is stored as 23:30 UTC on the previous day', async () => {
     const { prescription } = await prescribed();
-    for (const t of ['tomorrow 8am', '2026-12-01T25:00', lagosLocal(new Date(Date.now() + 200 * 864e5))]) {
+    const day = futureTimes(1, 72)[0].slice(0, 10);
+    await pharmacist.post(`/api/prescriptions/${prescription.id}/doses`, { times: [`${day}T00:30`] });
+    const [[row]] = await pool.query(
+      "SELECT DATE_FORMAT(scheduled_at, '%Y-%m-%d %H:%i') AS raw FROM medication_doses WHERE prescription_id = ?",
+      [prescription.id]
+    );
+    const previousDay = new Date(Date.parse(`${day}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
+    assert.equal(row.raw, `${previousDay} 23:30`);
+  });
+
+  test('bad, zoned or far-off times are refused', async () => {
+    const { prescription } = await prescribed();
+    const soon = futureTimes(1)[0];
+    for (const t of [
+      'tomorrow 8am', '2026-12-01T25:00', '2026-02-30T08:00', `${soon}Z`, `${soon}+01:00`, `${soon}:00`,
+      lagosLocal(new Date(Date.now() + 200 * 864e5)),
+    ]) {
       assert.equal((await pharmacist.post(`/api/prescriptions/${prescription.id}/doses`, { times: [t] })).status, 400, t);
     }
   });

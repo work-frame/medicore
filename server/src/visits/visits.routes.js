@@ -1,7 +1,7 @@
 // Visit endpoints, mounted at /api/visits.
 //
 //   POST /                          check a patient in              receptionist, admin
-//   GET  /?status=open&date=...     visit queue / day list          any staff
+//   GET  /?status=&date=&patientId= visit queue / day list          any staff
 //   GET  /:id                       one visit (clinical parts for nurse, doctor only)
 //   POST /:id/vitals                record a measurement set        nurse, doctor
 //   PUT  /:id/consultation          create or update consultation   doctor
@@ -39,6 +39,7 @@ const listSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD.')
     .or(z.literal('today').transform(() => clinicToday()))
     .optional(),
+  patientId: z.coerce.number().int().positive().optional(),
 });
 
 visitsRouter.get('/', ...staffOnly(), async (req, res) => {
@@ -47,9 +48,10 @@ visitsRouter.get('/', ...staffOnly(), async (req, res) => {
     throw new AppError(400, 'VALIDATION_ERROR', 'Some fields are missing or invalid.',
       parsed.error.issues.map((i) => ({ field: i.path.join('.'), message: i.message })));
   }
-  // Nothing given: the waiting list, i.e. every open visit.
-  const filters = parsed.data.status || parsed.data.date ? parsed.data : { status: 'open' };
-  res.json({ data: { visits: await listVisits(filters) } });
+  // Neither status nor date given: the waiting list, i.e. every open visit.
+  const { status, date, patientId } = parsed.data;
+  const filters = status || date ? { status, date, patientId } : { status: 'open', patientId };
+  res.json({ data: await listVisits(filters) });
 });
 
 visitsRouter.get('/:id', ...staffOnly(), async (req, res) => {

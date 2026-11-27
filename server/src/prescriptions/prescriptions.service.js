@@ -252,10 +252,14 @@ async function lockDose(conn, doseId) {
 export async function resolveDose(doseId, outcome, staff, ip) {
   return withTransaction(async (conn) => {
     const dose = await lockDose(conn, doseId);
-    await conn.query(
-      'UPDATE medication_doses SET status = ?, resolved_by = ?, resolved_at = UTC_TIMESTAMP() WHERE id = ?',
+    // The status condition is a second guard behind the row lock: a stale request can
+    // never overwrite a dose that was cancelled or recorded in the meantime.
+    const [result] = await conn.query(
+      `UPDATE medication_doses SET status = ?, resolved_by = ?, resolved_at = UTC_TIMESTAMP()
+       WHERE id = ? AND status = 'scheduled'`,
       [outcome, staff.id, doseId]
     );
+    if (result.affectedRows !== 1) throw new AppError(409, 'DOSE_ALREADY_RECORDED', 'This dose was changed by someone else.');
     await audit(conn, staff, ip, outcome === 'given' ? AuditEvent.DOSE_GIVEN : AuditEvent.DOSE_MISSED, 'medication_dose', doseId, {
       newValues: { prescription_id: dose.prescription_id },
     });
@@ -268,7 +272,11 @@ export async function rescheduleDose(doseId, newTime, staff, ip) {
   return withTransaction(async (conn) => {
     const dose = await lockDose(conn, doseId);
     try {
-      await conn.query('UPDATE medication_doses SET scheduled_at = ? WHERE id = ?', [newTime, doseId]);
+      const [result] = await conn.query(
+        "UPDATE medication_doses SET scheduled_at = ? WHERE id = ? AND status = 'scheduled'",
+        [newTime, doseId]
+      );
+      if (result.affectedRows !== 1) throw new AppError(409, 'DOSE_ALREADY_RECORDED', 'This dose was changed by someone else.');
     } catch (err) {
       if (err.code === 'ER_DUP_ENTRY') throw new AppError(409, 'DOSE_TIME_TAKEN', 'Another dose is already at that time.');
       throw err;

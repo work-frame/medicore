@@ -82,9 +82,11 @@ describe('check in', () => {
   }
 
   test('the open queue lists the visit with its patient', async () => {
-    const { visit } = await checkIn();
-    const res = await nurse.get('/api/visits');
+    const { visit, patient } = await checkIn();
+    const res = await nurse.get(`/api/visits?patientId=${patient.id}`);
     assert.equal(res.status, 200);
+    assert.equal(res.body.data.total, 1);
+    assert.equal(res.body.data.truncated, false);
     const row = res.body.data.visits.find((v) => v.id === visit.id);
     assert.ok(row, 'visit is in the queue');
     assert.equal(row.vitalsCount, 0);
@@ -93,8 +95,8 @@ describe('check in', () => {
   });
 
   test("today's list includes a visit checked in just now", async () => {
-    const { visit } = await checkIn();
-    const res = await receptionist.get('/api/visits?date=today');
+    const { visit, patient } = await checkIn();
+    const res = await receptionist.get(`/api/visits?date=today&patientId=${patient.id}`);
     assert.ok(res.body.data.visits.some((v) => v.id === visit.id));
   });
 });

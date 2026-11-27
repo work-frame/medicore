@@ -102,9 +102,16 @@ export async function openVisit(patientId, staff, ip) {
 // ------------------------------------------------------------------ queue
 
 // No date: every open visit (the waiting list). With a date: every visit that Lagos day.
-export async function listVisits({ status, date }) {
+// Returns at most LIST_LIMIT visits, plus the true total so a cut-off list is visible.
+const LIST_LIMIT = 200;
+
+export async function listVisits({ status, date, patientId }) {
   const where = [];
   const params = [];
+  if (patientId) {
+    where.push('v.patient_id = ?');
+    params.push(patientId);
+  }
   if (status) {
     where.push('v.status = ?');
     params.push(status);
@@ -114,23 +121,26 @@ export async function listVisits({ status, date }) {
     where.push('v.checked_in_at >= ? AND v.checked_in_at < ?');
     params.push(start, end);
   }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM visits v ${whereSql}`, params);
   const [rows] = await pool.query(
     `SELECT v.*, p.id AS p_id, p.clinic_number, p.patient_type, p.matric_number, p.staff_number, p.surname,
             p.first_name, p.other_names, p.sex, p.date_of_birth, p.photo_path, p.digitization_status,
             (SELECT COUNT(*) FROM vital_signs vs WHERE vs.visit_id = v.id) AS vitals_count,
             EXISTS (SELECT 1 FROM consultations c WHERE c.visit_id = v.id) AS has_consultation
      FROM visits v JOIN patients p ON p.id = v.patient_id
-     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+     ${whereSql}
      ORDER BY v.checked_in_at, v.id
-     LIMIT 200`,
+     LIMIT ${LIST_LIMIT}`,
     params
   );
-  return rows.map((r) => ({
+  const visits = rows.map((r) => ({
     ...visitView(r),
     patient: toSummary({ ...r, id: r.p_id }),
     vitalsCount: Number(r.vitals_count),
     hasConsultation: Boolean(r.has_consultation),
   }));
+  return { visits, total: Number(total), truncated: Number(total) > visits.length };
 }
 
 // ------------------------------------------------------------------ one visit

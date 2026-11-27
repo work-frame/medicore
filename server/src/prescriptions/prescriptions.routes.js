@@ -104,7 +104,7 @@ prescriptionsRouter.post('/prescriptions/:id/complete', ...staffOnly('pharmacist
 const doseTime = z.string().transform((v, ctx) => {
   const d = parseClinicDateTime(v);
   if (!d) {
-    ctx.addIssue({ code: 'custom', message: 'Use a date and time like 2026-12-01T08:00 (Lagos time).' });
+    ctx.addIssue({ code: 'custom', message: 'Use Lagos time in the form 2026-12-01T08:00, with no timezone or seconds.' });
     return z.NEVER;
   }
   const now = Date.now();
