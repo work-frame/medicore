@@ -1,6 +1,6 @@
 # MediCore Database Design
 
-**Status:** All 15 tables approved. Migration plan in review.
+**Status:** Database design complete. All 15 tables and the migration plan approved.
 **Database:** MySQL 8.4 (8.4.13 confirmed locally in Docker)
 **Last updated:** 27 November 2026
 
@@ -643,7 +643,7 @@ This does not use `LAST_INSERT_ID()`, which returns a stale value on the first i
 
 ---
 
-## 9. Migration plan (in review)
+## 9. Migration plan (approved)
 
 ### 9.1 Layout
 
@@ -695,6 +695,8 @@ Foreign keys require parent tables first.
 - Records each file with a SHA-256 checksum after it succeeds.
 - **Stops with an error if an applied file's checksum has changed.** This enforces the rule: never edit an applied migration; fixes go in a new file.
 - Stops at the first failure and records nothing for the failed file.
+- **Takes a MySQL advisory lock** (`GET_LOCK('medicore_migrations', 0)`) before doing anything. If another run holds the lock, it exits with an error instead of waiting, so two people or two terminals can never apply migrations at the same time. The lock is released with `RELEASE_LOCK` when the run ends, and MySQL releases it automatically if the connection drops.
+- **Runs only when called.** The Express app never runs migrations on startup. Applying a schema change is always a deliberate `npm run db:migrate`.
 - Opens its own connection with `multipleStatements: true`. The application's connection never enables that option, because it makes SQL injection more damaging.
 
 ### 9.4 Failures and transactions
@@ -708,7 +710,11 @@ Foreign keys require parent tables first.
 
 **No down migrations in the MVP.** Down scripts are rarely tested, and running one against clinical data can destroy records.
 
-- **Before real data exists (now until approval):** `npm run db:reset` drops the database and re-runs every migration and the demo seed. It refuses to run unless `NODE_ENV=development`.
+- **Before real data exists (now until approval):** `npm run db:reset` drops the database and re-runs every migration and the demo seed. Before dropping anything it checks **all** of the following and refuses if any fails:
+    1. `NODE_ENV` is exactly `development`.
+    2. `DB_HOST` is `127.0.0.1` or `localhost`.
+    3. `DB_NAME` is exactly `medicore`.
+    4. The developer types the database name at a confirmation prompt.
 - **After real data exists:** forward-only. Every fix is a new migration, reviewed before it runs.
 
 ### 9.6 Database users and grants
@@ -770,8 +776,11 @@ Foreign keys require parent tables first.
 | D21 | `event_type` values live in one backend constants module, no CHECK | Decided |
 | D22 | `anonymous` actor type for unauthenticated attempts | Decided |
 | D23 | Clinic number issued with upsert + `SELECT ... FOR UPDATE`, no `LAST_INSERT_ID()` | Decided |
-| D24 | Plain numbered SQL migrations with a small `mysql2` runner, forward-only | Proposed |
-| D25 | Separate migrator and app MySQL users; `DELETE` granted only where the design deletes | Proposed |
+| D24 | Plain numbered SQL migrations with a small `mysql2` runner, forward-only | Decided |
+| D25 | Separate migrator and app MySQL users; `DELETE` granted only where the design deletes | Decided |
+| D26 | Advisory lock prevents concurrent migration runs | Decided |
+| D27 | `db:reset` guarded by environment, host, database name and typed confirmation | Decided |
+| D28 | Migrations never run automatically on app startup | Decided |
 | A1 | Phone is optional at registration | Demo assumption; confirm with clinic |
 | A2 | Sex values are `male` and `female` | Demo assumption; confirm against clinic form |
 | A3 | One consultation per visit | Demo assumption |
@@ -779,6 +788,6 @@ Foreign keys require parent tables first.
 | A5 | Vital sign plausibility ranges | Demo assumption; confirm with clinic |
 | A6 | `cancelled` covers visits opened in error and patients who left | Demo assumption |
 | A7 | Prescription duration capped at 90 days, frequency at 6 per day | Demo assumption |
-| A8 | Clinic number prefix `MCU` and session `2026/2027` | Demo values; confirm with clinic and academic calendar |
+| A8 | Clinic number prefix `MCU` and session `2026/2027` | Session confirmed by team as current fresher session; prefix still a demo value |
 | Q1 | Meaning of the clinic number prefix | Open; stored in `system_settings` |
 | Q2 | Does the serial restart each session? | Open; unique full string works either way |
