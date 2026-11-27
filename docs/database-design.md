@@ -1,6 +1,6 @@
 # MediCore Database Design
 
-**Status:** ER diagram approved. Identity tables approved. `visits`, `vital_signs`, `consultations` in review. Remaining tables not yet designed.
+**Status:** ER diagram approved. Identity tables approved. Clinical tables (all six) approved. Portal and system tables not yet designed.
 **Database:** MySQL 8.4 (8.4.13 confirmed locally in Docker)
 **Last updated:** 27 November 2026
 
@@ -92,7 +92,7 @@ erDiagram
     staff_users ||--o{ consultations : "conducts"
     consultations ||--o{ prescriptions : "orders"
     prescriptions ||--o{ medication_doses : "scheduled as"
-    staff_users ||--o{ medication_doses : "records"
+    staff_users ||--o{ medication_doses : "schedules and resolves"
     consultations ||--o{ excuse_slips : "justifies"
     staff_users ||--o{ excuse_slips : "issues"
     patients ||--o{ appointments : "has"
@@ -117,10 +117,11 @@ erDiagram
                     bigint doctor_id FK }
     prescriptions { bigint id PK
                     bigint consultation_id FK
-                    bigint completed_by FK "nullable" }
+                    bigint ended_by FK "nullable" }
     medication_doses { bigint id PK
                        bigint prescription_id FK
-                       bigint recorded_by FK "nullable" }
+                       bigint scheduled_by FK
+                       bigint resolved_by FK "nullable" }
     excuse_slips { bigint id PK
                    bigint consultation_id FK
                    bigint issued_by FK }
@@ -243,7 +244,7 @@ Both actor fields are filled together, and any status other than `not_digitized`
 
 ---
 
-## 5. Clinical tables, part 1 (in review)
+## 5. Clinical tables, part 1 (approved)
 
 ### 5.1 `visits`
 
@@ -256,13 +257,13 @@ Both actor fields are filled together, and any status other than `not_digitized`
 | `status` | VARCHAR(20) | No | Default `open`. `CHECK (status IN ('open','completed','cancelled'))` |
 | `closed_at` | DATETIME | Yes | |
 | `closed_by` | BIGINT UNSIGNED | Yes | FK → `staff_users.id` |
-| `close_reason` | VARCHAR(255) | Yes | Required when `cancelled` |
+| `close_reason` | VARCHAR(255) | Yes | Required and non-empty when `cancelled` |
 | `open_patient_id` | BIGINT UNSIGNED | Yes | Generated: `IF(status = 'open', patient_id, NULL)` STORED, unique |
 | `created_at`, `updated_at` | DATETIME | No | |
 
 **Status meanings:**
 - `completed`: the doctor finished the consultation. Requires a consultation row.
-- `cancelled`: the visit ended without a consultation, because it was opened by mistake or the patient left. `close_reason` says which.
+- `cancelled`: the visit ended without being completed, for example opened by mistake or the patient left before seeing the doctor. `close_reason` says which. No fourth status.
 
 **Constraint `chk_visit_closure`:**
 
@@ -272,7 +273,8 @@ CHECK (
   OR
   (status = 'completed' AND closed_at IS NOT NULL AND closed_by IS NOT NULL)
   OR
-  (status = 'cancelled' AND closed_at IS NOT NULL AND closed_by IS NOT NULL AND close_reason IS NOT NULL)
+  (status = 'cancelled' AND closed_at IS NOT NULL AND closed_by IS NOT NULL
+     AND close_reason IS NOT NULL AND CHAR_LENGTH(TRIM(close_reason)) > 0)
 )
 ```
 
@@ -357,22 +359,158 @@ One mechanism for every clinical table, with no per-table history tables:
 
 ---
 
-## 6. Not yet designed
+## 6. Clinical tables, part 2 (approved)
 
-- Clinical: `prescriptions`, `medication_doses`, `excuse_slips`
-- Portal: `appointments`, `registration_steps`, `patient_registration_progress`
-- System: `audit_logs`, `system_settings`, `clinic_number_sequences`
-- Indexes for all tables
-- Migration strategy
+### 6.1 `prescriptions`
 
-Decided ahead of design:
-- `medication_doses` and `vital_signs` use `recorded_by`, not `administered_by`
-- `registration_steps` gets `is_active` and `sort_order`; steps with progress are deactivated, never deleted
-- `patient_registration_progress` is unique on (`patient_id`, `step_id`)
+One row per drug. The patient is reached through `consultation → visit → patient`, and the prescribing doctor is the consultation's doctor; neither is copied here.
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `id` | BIGINT UNSIGNED | No | PK |
+| `consultation_id` | BIGINT UNSIGNED | No | FK → `consultations.id` |
+| `drug_name` | VARCHAR(150) | No | Free text, exactly as prescribed. No drug catalogue in the MVP |
+| `dose` | VARCHAR(50) | No | Free text, e.g. "500 mg", "2 tablets" |
+| `frequency_type` | VARCHAR(20) | No | `CHECK (frequency_type IN ('scheduled','as_needed'))` |
+| `times_per_day` | TINYINT UNSIGNED | Yes | 1 to 6 when `scheduled`; NULL when `as_needed` |
+| `duration_days` | SMALLINT UNSIGNED | No | `CHECK (duration_days BETWEEN 1 AND 90)` |
+| `instructions` | VARCHAR(255) | Yes | e.g. "After meals" |
+| `status` | VARCHAR(20) | No | Default `active`. `CHECK (status IN ('active','completed','discontinued'))` |
+| `ended_at` | DATETIME | Yes | |
+| `ended_by` | BIGINT UNSIGNED | Yes | FK → `staff_users.id` |
+| `end_reason` | VARCHAR(255) | Yes | Required when `discontinued` |
+| `created_at`, `updated_at` | DATETIME | No | |
+
+**Constraint `chk_prescription_frequency`:**
+
+```sql
+CHECK (
+  (frequency_type = 'scheduled' AND times_per_day BETWEEN 1 AND 6)
+  OR
+  (frequency_type = 'as_needed' AND times_per_day IS NULL)
+)
+```
+
+**Constraint `chk_prescription_end`:**
+
+```sql
+CHECK (
+  (status = 'active' AND ended_at IS NULL AND ended_by IS NULL AND end_reason IS NULL)
+  OR
+  (status = 'completed' AND ended_at IS NOT NULL AND ended_by IS NOT NULL)
+  OR
+  (status = 'discontinued' AND ended_at IS NOT NULL AND ended_by IS NOT NULL
+     AND end_reason IS NOT NULL AND CHAR_LENGTH(TRIM(end_reason)) > 0)
+)
+```
+
+**Status meanings:**
+- `active`: the course is in progress.
+- `completed`: the course finished. Marked by a **pharmacist**.
+- `discontinued`: a **doctor** stopped the drug before the course finished. Allowed at any point, including after some doses were given.
+
+**Enforced in the backend (all audited):**
+- Only a pharmacist marks `completed`, and only when the prescription has no doses left in `scheduled`.
+- Only a doctor marks `discontinued`. In the same transaction, every remaining `scheduled` dose becomes `cancelled`.
+- `as_needed` prescriptions never get dose rows. The patient sees the drug and instructions with no schedule.
+- `ended_by` comes from the session.
+
+### 6.2 `medication_doses`
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `id` | BIGINT UNSIGNED | No | PK |
+| `prescription_id` | BIGINT UNSIGNED | No | FK → `prescriptions.id` |
+| `scheduled_at` | DATETIME | No | When the dose is due. Staff and patient screens use this same meaning |
+| `scheduled_by` | BIGINT UNSIGNED | No | FK → `staff_users.id` (pharmacist who set it) |
+| `status` | VARCHAR(20) | No | Default `scheduled`. `CHECK (status IN ('scheduled','given','missed','cancelled'))` |
+| `resolved_by` | BIGINT UNSIGNED | Yes | FK → `staff_users.id` |
+| `resolved_at` | DATETIME | Yes | |
+| `created_at`, `updated_at` | DATETIME | No | |
+
+**Constraint `chk_dose_resolution`:**
+
+```sql
+CHECK (
+  (status = 'scheduled' AND resolved_by IS NULL AND resolved_at IS NULL)
+  OR
+  (status IN ('given','missed','cancelled') AND resolved_by IS NOT NULL AND resolved_at IS NOT NULL)
+)
+```
+
+**Unique** (`prescription_id`, `scheduled_at`): one dose per prescription per time.
+
+**Status meanings:**
+- `given`, `missed`: recorded by the pharmacist.
+- `cancelled`: the patient was no longer expected to take it, because the prescription was discontinued. Never counted as missed.
+
+**Enforced in the backend:**
+- A dose time changes only while `scheduled`; the change is audited.
+- No new doses on a `completed` or `discontinued` prescription.
+- Patient progress ("6 of 10 doses") = `given` doses out of all doses that are not `cancelled`. Counted from rows, never computed from `times_per_day × duration_days`.
+
+### 6.3 `excuse_slips`
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `id` | BIGINT UNSIGNED | No | PK |
+| `consultation_id` | BIGINT UNSIGNED | No | FK → `consultations.id` |
+| `issued_by` | BIGINT UNSIGNED | No | FK → `staff_users.id` (doctor) |
+| `reference_code` | CHAR(9) | No | Unique, e.g. `EX-7K3P9Q` |
+| `starts_on` | DATE | No | |
+| `ends_on` | DATE | No | `CHECK (ends_on >= starts_on)` |
+| `revoked_at` | DATETIME | Yes | |
+| `revoked_by` | BIGINT UNSIGNED | Yes | FK → `staff_users.id` |
+| `revoke_reason` | VARCHAR(255) | Yes | |
+| `created_at`, `updated_at` | DATETIME | No | |
+
+**Constraint `chk_slip_revocation`:**
+
+```sql
+CHECK (
+  (revoked_at IS NULL AND revoked_by IS NULL AND revoke_reason IS NULL)
+  OR
+  (revoked_at IS NOT NULL AND revoked_by IS NOT NULL
+     AND revoke_reason IS NOT NULL AND CHAR_LENGTH(TRIM(revoke_reason)) > 0)
+)
+```
+
+**Two separate actions, both doctor-only and audited:**
+- **End early:** the slip was valid; the doctor moves `ends_on` earlier. Never later, and never before `starts_on`.
+- **Revoke:** the slip should never have existed (for example, issued to the wrong patient). The patient portal stops showing it; staff still see it with the reason.
+
+**Other rules:**
+- Dates, not datetimes: students are excused for whole days.
+- `reference_code` is generated with Node's `crypto` from an alphabet without look-alike characters (no 0, O, 1, I, L).
+- No maximum slip length. That is clinic policy, which we do not know.
+
+### 6.4 Indexes (part 2)
+
+| Table | Index | Serves |
+|---|---|---|
+| `prescriptions` | (`consultation_id`) | Drugs for a consultation; also the foreign key |
+| `prescriptions` | (`status`) | Active treatments on the dashboard. Low selectivity: confirm with `EXPLAIN` after seeding |
+| `medication_doses` | unique (`prescription_id`, `scheduled_at`) | No duplicate doses; a prescription's schedule in order |
+| `medication_doses` | (`status`, `scheduled_at`) | Pharmacist's "doses due today": equality on status first, then the date range |
+| `excuse_slips` | unique (`reference_code`) | Future lecturer lookup (v2) |
+| `excuse_slips` | (`consultation_id`) | Slips for a consultation |
 
 ---
 
-## 7. Decisions log and open questions
+## 7. Not yet designed
+
+- Portal: `appointments`, `registration_steps`, `patient_registration_progress`
+- System: `audit_logs`, `system_settings`, `clinic_number_sequences`
+- Migration strategy
+
+Decided ahead of design:
+- `registration_steps` gets `is_active` and `sort_order`; steps with progress are deactivated, never deleted
+- `patient_registration_progress` is unique on (`patient_id`, `step_id`)
+- `audit_logs` needs `old_values` (JSON), `new_values` (JSON) and `reason`
+
+---
+
+## 8. Decisions log and open questions
 
 | # | Item | Status |
 |---|---|---|
@@ -385,14 +523,21 @@ Decided ahead of design:
 | D7 | Sequential IDs acceptable; every request checks authorization | Decided |
 | D8 | `updated_at` managed by MySQL `ON UPDATE CURRENT_TIMESTAMP` | Decided |
 | D9 | First admin created by command-line script only | Decided |
-| D10 | Clinical corrections via audit log in the same transaction; reason required after visit closes | Proposed |
-| D11 | App database user cannot update or delete audit rows | Proposed |
+| D10 | Clinical corrections via audit log in the same transaction; reason required after visit closes | Decided |
+| D11 | App database user cannot update or delete audit rows | Decided |
 | D12 | No nursing notes in MVP | Decided |
+| D13 | Free-text drug names; no drug catalogue in MVP | Decided |
+| D14 | `frequency_type` (`scheduled`, `as_needed`) with nullable `times_per_day` | Decided |
+| D15 | Prescription statuses: `active`, `completed`, `discontinued` | Decided |
+| D16 | Doctor may discontinue at any point; remaining doses become `cancelled` | Decided |
+| D17 | Excuse slips: separate end-early and revoke actions | Decided |
+| D18 | Visit statuses stay at three; `cancelled` requires `close_reason` | Decided |
 | A1 | Phone is optional at registration | Demo assumption; confirm with clinic |
 | A2 | Sex values are `male` and `female` | Demo assumption; confirm against clinic form |
 | A3 | One consultation per visit | Demo assumption |
 | A4 | Receptionist opens visits | Demo assumption (FR-VIS-01) |
 | A5 | Vital sign plausibility ranges | Demo assumption; confirm with clinic |
 | A6 | `cancelled` covers visits opened in error and patients who left | Demo assumption |
+| A7 | Prescription duration capped at 90 days, frequency at 6 per day | Demo assumption |
 | Q1 | Meaning of the clinic number prefix | Open; stored in `system_settings` |
 | Q2 | Does the serial restart each session? | Open; unique full string works either way |
