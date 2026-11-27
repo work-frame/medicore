@@ -8,12 +8,16 @@
     "node": ">=22"
   },
   "scripts": {
+    "env:init": "node database/setup/init-env.js",
     "db:setup": "node database/setup/create-database-and-users.js",
     "db:migrate": "node database/migrate.js",
     "db:status": "node database/migrate.js --status",
-    "db:grant": "node database/setup/grant-app-privileges.js"
+    "db:grant": "node database/setup/grant-app-privileges.js",
+    "db:reset": "node database/reset.js",
+    "create-admin": "node server/scripts/create-admin.js"
   },
   "dependencies": {
+    "argon2": "^0.45.2",
     "mysql2": "^3.24.6"
   }
 }

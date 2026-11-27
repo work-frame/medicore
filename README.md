@@ -1,2 +1,84 @@
-# medicore
-MediCore: Clinic Management System for McPherson University Clinic 
+# MediCore
+
+Clinic management system for McPherson University Clinic.
+
+**Status: demo in development.** MediCore uses fictional data only. It is not approved for real patient records. Real data requires university approval, a security review and data protection checks first.
+
+## What works today
+
+| Area | State |
+|---|---|
+| Database schema (15 tables, constraints, privileges) | Built and verified |
+| Migration runner, reset, first-admin script | Built and verified |
+| Express API | Not started (planned) |
+| React staff and patient portals | Not started (planned) |
+
+Design documents live in [`docs/`](docs/). Start with [`docs/database-design.md`](docs/database-design.md).
+
+## Requirements
+
+- **Node.js 22 or newer** (`node --version`)
+- **Docker** with Compose (`docker compose version`). On Windows and macOS, install Docker Desktop.
+- **Git**
+
+Windows users: run the commands below in **Git Bash** or PowerShell. Every `npm run` command works the same on all systems.
+
+## First-time setup
+
+Run everything from the project folder.
+
+```bash
+# 1. Get the code and install dependencies
+git clone https://github.com/work-frame/medicore.git
+cd medicore
+npm install
+
+# 2. Create your .env with random passwords (refuses if .env already exists)
+npm run env:init
+
+# 3. Start MySQL 8.4 in Docker
+docker compose up -d
+docker compose ps          # wait until STATUS shows (healthy), about 30 seconds
+
+# 4. Create the database, apply migrations, set the app's privileges
+npm run db:setup
+npm run db:migrate
+npm run db:grant
+
+# 5. Create the first administrator (prints a temporary password once)
+npm run create-admin
+```
+
+Check it worked:
+
+```bash
+npm run db:status          # expect: 18 applied, 0 pending
+```
+
+## Everyday commands
+
+| Command | What it does | When |
+|---|---|---|
+| `docker compose up -d` | Starts MySQL | When you start working, if it is not running |
+| `npm run db:status` | Lists applied and pending migrations | Any time; changes nothing |
+| `npm run db:migrate` | Applies new migrations | After every `git pull` |
+| `npm run db:grant` | Re-applies the app user's privileges | After migrations that add tables |
+| `npm run db:reset` | **Deletes all data**, rebuilds the database | Development only; asks you to type the database name |
+| `npm run create-admin` | Creates the first administrator | Once, after setup or a reset |
+
+## Rules for contributors
+
+- **Never commit `.env`.** It holds real passwords. `git status` must never list it.
+- **Never edit a migration that has been applied.** Put the fix in a new numbered file. The runner refuses to continue if an applied file changes.
+- **One table per migration file.** MySQL cannot roll back `CREATE TABLE`.
+- **Fictional data only.** No real student names, matric numbers or medical details, ever.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `connect ECONNREFUSED 127.0.0.1:3306` | MySQL is not running: `docker compose up -d`, then wait for `(healthy)` |
+| `Missing ... in .env` | Run `npm run env:init`, or copy the missing line from `.env.example` |
+| `Another migration run is in progress` | Another terminal is migrating. Wait, then retry |
+| `has changed since it was applied` | Someone edited an applied migration. Restore it with `git checkout -- database/migrations/<file>` |
+| `Access denied for user 'root'` | Your `.env` root password does not match the one MySQL was created with. In development only: `docker compose down -v` (**deletes all data**), then start again from step 3 |
