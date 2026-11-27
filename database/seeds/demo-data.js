@@ -5,7 +5,10 @@
 // 1. Four DEV- staff accounts (receptionist, nurse, doctor, pharmacist), all using
 //    DEV_SEED_PASSWORD from your .env. No admin: use npm run create-admin.
 // 2. The curated demo patients from demo-patients.csv.
-// 3. Synthetic students up to 4,000, with matric numbers starting SYN/, for search testing.
+// 3. 10,000 synthetic students with matric numbers starting SYN/, for search testing.
+//    They stand for students from 5 past intakes (2021/2022 to 2025/2026, 2,000 each)
+//    who already hold paper clinic cards, so they keep "card" numbers instead of
+//    going through the generator. Only curated patients use the generator.
 // 4. A timed name search, to check NFR-PERF-01 (under 1 second).
 //
 // Safe to run again: anything already present is skipped, never duplicated.
@@ -17,12 +20,14 @@ import mysql from 'mysql2/promise';
 import { ROOT_DIR, connectionSettings, requireEnv, requireIdentifier } from '../lib/env.js';
 import { requireLocalDevelopment } from '../lib/dev-guard.js';
 import { hashPassword } from '../../server/src/lib/passwords.js';
-import { issueClinicNumber } from '../../server/src/patients/clinicNumber.js';
+import { formatClinicNumber, issueClinicNumber, readClinicNumberSettings } from '../../server/src/patients/clinicNumber.js';
 import { ActorType, AuditEvent } from '../../server/src/audit/events.js';
 
 requireLocalDevelopment('db:seed');
 
-const SYNTHETIC_TARGET = 4000;
+const SYNTHETIC_SESSIONS = ['2021/2022', '2022/2023', '2023/2024', '2024/2025', '2025/2026'];
+const PER_SESSION = 2000;
+const SYNTHETIC_TARGET = SYNTHETIC_SESSIONS.length * PER_SESSION; // 10,000: 2x the clinic's expected size
 const SYNTHETIC_BATCH = 200;
 const CSV_PATH = path.join(ROOT_DIR, 'database', 'seeds', 'demo-patients.csv');
 const CSV_HEADER = 'patient_type,matric_number,staff_number,surname,first_name,other_names,sex,date_of_birth,phone';
@@ -154,9 +159,10 @@ async function patientExists(conn, p) {
   return Boolean(row);
 }
 
-// Inserts one patient on an open transaction. Returns the clinic number issued.
-async function insertPatient(conn, p, registeredBy) {
-  const clinicNumber = await issueClinicNumber(conn);
+// Inserts one patient on an open transaction. Uses the clinic number from their
+// card when given, otherwise issues a new one. Returns the clinic number.
+async function insertPatient(conn, p, registeredBy, existingCardNumber = null) {
+  const clinicNumber = existingCardNumber ?? (await issueClinicNumber(conn));
   const [r] = await conn.query(
     `INSERT INTO patients (patient_type, clinic_number, matric_number, staff_number, surname,
                            first_name, other_names, sex, date_of_birth, phone, registered_by)
@@ -243,7 +249,14 @@ function syntheticStudent(n) {
   };
 }
 
+// Student n's "card" number: block of 2,000 per past session, serials 0001 to 2000.
+function syntheticCardNumber(prefix, n) {
+  const session = SYNTHETIC_SESSIONS[Math.floor((n - 1) / PER_SESSION)];
+  return formatClinicNumber(prefix, session, ((n - 1) % PER_SESSION) + 1);
+}
+
 async function seedSynthetic(conn, registeredBy) {
+  const { prefix } = await readClinicNumberSettings(conn);
   const [[{ existing }]] = await conn.query(
     "SELECT COUNT(*) AS existing FROM patients WHERE matric_number LIKE 'SYN/%'"
   );
@@ -256,7 +269,9 @@ async function seedSynthetic(conn, registeredBy) {
     const last = Math.min(n + SYNTHETIC_BATCH - 1, SYNTHETIC_TARGET);
     await conn.beginTransaction();
     try {
-      for (let i = n; i <= last; i += 1) await insertPatient(conn, syntheticStudent(i), registeredBy);
+      for (let i = n; i <= last; i += 1) {
+        await insertPatient(conn, syntheticStudent(i), registeredBy, syntheticCardNumber(prefix, i));
+      }
       await conn.commit();
     } catch (err) {
       await conn.rollback();

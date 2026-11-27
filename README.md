@@ -45,7 +45,7 @@ npm run db:setup
 npm run db:migrate
 npm run db:grant
 
-# 5. Load fictional demo data: 4 DEV- staff, 8 demo patients, 4,000 synthetic students
+# 5. Load fictional demo data: 4 DEV- staff, 8 demo patients, 10,000 synthetic students
 npm run db:seed
 
 # 6. Create the first administrator (prints a temporary password once)
