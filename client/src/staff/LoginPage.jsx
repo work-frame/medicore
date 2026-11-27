@@ -24,6 +24,11 @@ export default function LoginPage() {
     e.preventDefault();
     setError(null);
     setFieldErrors({});
+    // Browsers often autofill an email here. Catch it before it costs a failed-login attempt.
+    if (form.staffNumber.includes('@')) {
+      setFieldErrors({ staffNumber: 'Use your staff number, like ADM001, not your email.' });
+      return;
+    }
     setSubmitting(true);
     try {
       const data = await login(form.staffNumber, form.password);

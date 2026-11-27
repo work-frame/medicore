@@ -145,3 +145,131 @@ export function Logo({ className = '', inverted = false }) {
     </span>
   );
 }
+
+// Page title row: title (and optional line under it) on the left, actions on the right.
+export function PageHeader({ title, description, actions, back }) {
+  return (
+    <header className="mb-6 sm:mb-8">
+      {back}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{title}</h1>
+          {description && <p className="mt-1.5 text-[15px] text-slate-600">{description}</p>}
+        </div>
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      </div>
+    </header>
+  );
+}
+
+const BADGE_TONES = {
+  neutral: 'bg-slate-100 text-slate-700 ring-slate-200',
+  brand: 'bg-brand-50 text-brand-800 ring-brand-200',
+  success: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
+  warning: 'bg-amber-50 text-amber-900 ring-amber-200',
+  danger: 'bg-red-50 text-red-800 ring-red-200',
+};
+
+export function Badge({ tone = 'neutral', children }) {
+  return (
+    <span className={`inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${BADGE_TONES[tone]}`}>
+      {children}
+    </span>
+  );
+}
+
+// White panel for grouped content. Optional title row.
+export function Panel({ title, actions, children, className = '' }) {
+  return (
+    <section className={`rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-900/5 ${className}`}>
+      {(title || actions) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
+          {title && <h2 className="text-sm font-semibold text-slate-900">{title}</h2>}
+          {actions}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+// Choice between a few options, as large tappable cards (radio group under the hood).
+export function ChoiceCards({ legend, name, value, onChange, options, error, columns = 2 }) {
+  return (
+    <fieldset>
+      <legend className="mb-1.5 text-sm font-medium text-slate-800">{legend}</legend>
+      <div className={`grid gap-2 ${columns === 'always-2' ? 'grid-cols-2' : 'sm:grid-cols-2'}`}>
+        {options.map((o) => {
+          const checked = value === o.value;
+          return (
+            <label
+              key={o.value}
+              className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border bg-white px-3.5 py-3 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-600 ${
+                checked ? 'border-brand-600 bg-brand-50/60 ring-1 ring-brand-600' : 'border-slate-300 hover:border-slate-400'
+              }`}
+            >
+              <input
+                type="radio"
+                name={name}
+                value={o.value}
+                checked={checked}
+                onChange={() => onChange(o.value)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-brand-600"
+              />
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-slate-900">{o.label}</span>
+                {o.description && <span className="mt-0.5 block text-sm text-slate-600">{o.description}</span>}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      {error && (
+        <p className="mt-1.5 flex items-start gap-1.5 text-sm text-red-700">
+          <WarningCircle size={16} weight="fill" className="mt-0.5 shrink-0" aria-hidden="true" />
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+// A temporary password shown exactly once. Copy button; the value is never stored anywhere.
+export function OneTimeSecret({ value, expiresAt, loginWith }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard blocked (plain http on a phone, for example). The value is still on screen.
+    }
+  }
+  return (
+    <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 sm:p-5">
+      <p className="text-sm font-semibold text-amber-950">Portal password for the student</p>
+      <p className="mt-1 text-sm text-amber-900">
+        Shown once. Write it on the student's slip or read it to them now. It cannot be shown again.
+      </p>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <code className="rounded-lg bg-white px-3 py-2 font-mono text-xl font-semibold tracking-wider text-slate-900 ring-1 ring-amber-300 select-all">
+          {value}
+        </code>
+        <Button variant="secondary" onClick={copy}>
+          {copied ? 'Copied' : 'Copy'}
+        </Button>
+      </div>
+      <dl className="mt-4 grid gap-x-6 gap-y-1 text-sm text-amber-950 sm:grid-cols-2">
+        <div>
+          <dt className="inline text-amber-900">Signs in with: </dt>
+          <dd className="inline font-mono font-medium">{loginWith.join(' or ')}</dd>
+        </div>
+        <div>
+          <dt className="inline text-amber-900">Expires: </dt>
+          <dd className="inline font-medium">{expiresAt}</dd>
+        </div>
+      </dl>
+    </div>
+  );
+}

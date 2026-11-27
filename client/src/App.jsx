@@ -2,11 +2,14 @@
 // Guards decide what to SHOW; the backend still checks every request.
 
 import { Navigate, Route, Routes } from 'react-router';
-import { RequireStaff } from './auth/StaffAuth.jsx';
+import { RequireRole, RequireStaff } from './auth/StaffAuth.jsx';
 import LoginPage from './staff/LoginPage.jsx';
 import ChangePasswordPage from './staff/ChangePasswordPage.jsx';
 import StaffLayout from './staff/StaffLayout.jsx';
 import DashboardPage from './staff/DashboardPage.jsx';
+import PatientSearchPage from './staff/patients/PatientSearchPage.jsx';
+import RegisterPatientPage from './staff/patients/RegisterPatientPage.jsx';
+import PatientRecordPage from './staff/patients/PatientRecordPage.jsx';
 
 function NotFound() {
   return (
@@ -37,6 +40,11 @@ export default function App() {
       <Route element={<RequireStaff />}>
         <Route path="/staff" element={<StaffLayout />}>
           <Route index element={<DashboardPage />} />
+          <Route path="patients" element={<PatientSearchPage />} />
+          <Route element={<RequireRole roles={['receptionist', 'admin']} />}>
+            <Route path="patients/new" element={<RegisterPatientPage />} />
+          </Route>
+          <Route path="patients/:id" element={<PatientRecordPage />} />
         </Route>
       </Route>
 

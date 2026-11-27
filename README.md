@@ -48,14 +48,16 @@ npm run db:grant
 # 5. Load fictional demo data: 4 DEV- staff, 8 demo patients, 10,000 synthetic students
 npm run db:seed
 
-# 6. Create the first administrator (prints a temporary password once)
+# 6. Create the first administrator (prints a temporary password once: save it straight away)
 npm run create-admin
+#    or without prompts (note the = signs):
+#    npm run create-admin -- --staff-number=ADM001 --surname=Adeyemi --first-name=Ada
 ```
 
 Check it worked:
 
 ```bash
-npm run db:status          # expect: 18 applied, 0 pending
+npm run db:status          # expect: 20 applied, 0 pending
 ```
 
 ### Run the frontend
