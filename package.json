@@ -10,7 +10,8 @@
   "scripts": {
     "db:setup": "node database/setup/create-database-and-users.js",
     "db:migrate": "node database/migrate.js",
-    "db:status": "node database/migrate.js --status"
+    "db:status": "node database/migrate.js --status",
+    "db:grant": "node database/setup/grant-app-privileges.js"
   },
   "dependencies": {
     "mysql2": "^3.24.6"
