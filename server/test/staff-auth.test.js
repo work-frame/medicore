@@ -7,69 +7,18 @@
 
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
-import { createApp } from '../src/app.js';
-import { config } from '../src/config.js';
-import { pool } from '../src/db/pool.js';
-import { sessionStore } from '../src/session.js';
 import { staffOnly } from '../src/middleware/auth.js';
-import { hashPassword } from '../src/lib/passwords.js';
+import {
+  activeStaffClient, client, createTestStaff, NEW_PASSWORD, pool, startTestServer, stopTestServer, TEMP_PASSWORD,
+} from './helpers.js';
 
-const ORIGIN = config.appOrigins[0];
-const TEMP_PASSWORD = 'Temp-Pass-123';
-const NEW_PASSWORD = 'New-Secure-Pass-456';
-let server;
-let baseUrl;
-
-// A tiny browser stand-in: remembers the session cookie and sends our Origin.
-function client() {
-  let cookie = null;
-  const call = async (method, path, body, { origin = ORIGIN } = {}) => {
-    const headers = { 'content-type': 'application/json' };
-    if (origin) headers.origin = origin;
-    if (cookie) headers.cookie = cookie;
-    const res = await fetch(baseUrl + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
-    const setCookie = res.headers.get('set-cookie');
-    if (setCookie) cookie = setCookie.split(';')[0];
-    const json = await res.json().catch(() => null);
-    return { status: res.status, body: json, setCookie };
-  };
-  return {
-    get: (path) => call('GET', path),
-    post: (path, body, opts) => call('POST', path, body, opts),
-    login: (staffNumber, password) => call('POST', '/api/auth/staff/login', { staffNumber, password }),
-  };
-}
-
-async function createTestStaff(role, { expiresInHours = 72, active = true } = {}) {
-  const staffNumber = `TEST-${randomBytes(4).toString('hex').toUpperCase()}`;
-  await pool.query(
-    `INSERT INTO staff_users (staff_number, surname, first_name, role, password_hash,
-                              must_change_password, temporary_password_expires_at, is_active)
-     VALUES (?, 'Test', 'User', ?, ?, TRUE, UTC_TIMESTAMP() + INTERVAL ? HOUR, ?)`,
-    [staffNumber, role, await hashPassword(TEMP_PASSWORD), expiresInHours, active]
-  );
-  return staffNumber;
-}
-
-before(async () => {
-  const app = createApp({
-    extraRoutes: (a) => {
-      a.get('/api/_test/receptionist-only', ...staffOnly('receptionist'), (req, res) => res.json({ data: 'ok' }));
-      a.get('/api/_test/any-staff', ...staffOnly(), (req, res) => res.json({ data: req.staff.role }));
-    },
-  });
-  await new Promise((resolve) => {
-    server = app.listen(0, '127.0.0.1', resolve);
-  });
-  baseUrl = `http://127.0.0.1:${server.address().port}`;
-});
-
-after(async () => {
-  await new Promise((resolve) => server.close(resolve));
-  await sessionStore.close().catch(() => {});
-  await pool.end();
-});
+before(() =>
+  startTestServer((a) => {
+    a.get('/api/_test/receptionist-only', ...staffOnly('receptionist'), (req, res) => res.json({ data: 'ok' }));
+    a.get('/api/_test/any-staff', ...staffOnly(), (req, res) => res.json({ data: req.staff.role }));
+  })
+);
+after(stopTestServer);
 
 describe('basics', () => {
   test('health check reports ok', async () => {
@@ -216,22 +165,14 @@ describe('temporary password and password change', () => {
 });
 
 describe('roles', () => {
-  async function activeClient(role) {
-    const staffNumber = await createTestStaff(role);
-    const c = client();
-    await c.login(staffNumber, TEMP_PASSWORD);
-    await c.post('/api/auth/staff/change-password', { currentPassword: TEMP_PASSWORD, newPassword: NEW_PASSWORD });
-    return c;
-  }
-
   test('receptionist passes a receptionist-only route', async () => {
-    const res = await (await activeClient('receptionist')).get('/api/_test/receptionist-only');
+    const res = await (await activeStaffClient('receptionist')).get('/api/_test/receptionist-only');
     assert.equal(res.status, 200);
   });
 
   for (const role of ['doctor', 'nurse', 'pharmacist']) {
     test(`${role} is refused on a receptionist-only route`, async () => {
-      const res = await (await activeClient(role)).get('/api/_test/receptionist-only');
+      const res = await (await activeStaffClient(role)).get('/api/_test/receptionist-only');
       assert.equal(res.status, 403);
       assert.equal(res.body.error.code, 'FORBIDDEN');
     });

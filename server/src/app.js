@@ -8,6 +8,7 @@ import { errorHandler, notFound } from './errors.js';
 import { originCheck } from './middleware/originCheck.js';
 import { sessionMiddleware } from './session.js';
 import { staffAuthRouter } from './auth/staffAuth.routes.js';
+import { patientsRouter } from './patients/patients.routes.js';
 
 // extraRoutes lets tests mount routes before the 404 handler. The app never uses it.
 export function createApp({ extraRoutes } = {}) {
@@ -39,6 +40,7 @@ export function createApp({ extraRoutes } = {}) {
   });
 
   app.use('/api/auth/staff', staffAuthRouter);
+  app.use('/api/patients', patientsRouter);
 
   if (extraRoutes) extraRoutes(app);
 

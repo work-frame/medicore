@@ -5,6 +5,8 @@
 export const AuditEvent = Object.freeze({
   STAFF_ACCOUNT_CREATED: 'staff_account_created',
   PATIENT_CREATED: 'patient_created',
+  PATIENT_ACCOUNT_CREATED: 'patient_account_created',
+  PATIENT_SEARCHED: 'patient_searched',
   LOGIN_SUCCEEDED: 'login_succeeded',
   LOGIN_FAILED: 'login_failed',
   LOGOUT: 'logout_completed',
