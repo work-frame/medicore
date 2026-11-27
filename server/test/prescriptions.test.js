@@ -71,6 +71,14 @@ describe('prescribing', () => {
     assert.equal(res.body.data.prescription.status, 'active');
   });
 
+  test('refused on a completed visit', async () => {
+    const { visit } = await seenPatient();
+    await doctor.post(`/api/visits/${visit.id}/complete`);
+    const res = await doctor.post(`/api/visits/${visit.id}/prescriptions`, scheduledDrug);
+    assert.equal(res.status, 409);
+    assert.equal(res.body.error.code, 'VISIT_CLOSED');
+  });
+
   test('needs a consultation first', async () => {
     const { visit } = await seenPatient({ withConsultation: false });
     const res = await doctor.post(`/api/visits/${visit.id}/prescriptions`, scheduledDrug);
@@ -109,6 +117,32 @@ describe('dose schedule', () => {
     assert.equal(res.status, 201);
     res = await pharmacist.post(`/api/prescriptions/${prescription.id}/doses`, { times: [times[6]] });
     assert.equal(res.body.error.code, 'TOO_MANY_DOSES');
+  });
+
+  test('two simultaneous requests cannot together exceed the limit', async () => {
+    const { prescription } = await prescribed(); // allows 6
+    const times = futureTimes(8);
+    // 4 + 4 = 8 > 6. Sent at the same moment: the prescription lock makes the second wait,
+    // then it sees the first one's 4 doses and is refused.
+    const [a, b] = await Promise.all([
+      pharmacist.post(`/api/prescriptions/${prescription.id}/doses`, { times: times.slice(0, 4) }),
+      pharmacist.post(`/api/prescriptions/${prescription.id}/doses`, { times: times.slice(4) }),
+    ]);
+    assert.deepEqual([a.status, b.status].sort(), [201, 409]);
+    const [[{ n }]] = await pool.query('SELECT COUNT(*) AS n FROM medication_doses WHERE prescription_id = ?', [prescription.id]);
+    assert.equal(n, 4);
+  });
+
+  test('the database holds 07:00 UTC for 08:00 typed in Lagos', async () => {
+    const { prescription } = await prescribed();
+    const typed = `${futureTimes(1, 48)[0].slice(0, 10)}T08:00`;
+    await pharmacist.post(`/api/prescriptions/${prescription.id}/doses`, { times: [typed] });
+    // Read the raw column as text, so no driver timezone conversion is involved.
+    const [[row]] = await pool.query(
+      "SELECT DATE_FORMAT(scheduled_at, '%Y-%m-%d %H:%i') AS raw FROM medication_doses WHERE prescription_id = ?",
+      [prescription.id]
+    );
+    assert.equal(row.raw, `${typed.slice(0, 10)} 07:00`);
   });
 
   test('duplicate times are refused and nothing is half-saved', async () => {
@@ -259,7 +293,9 @@ describe('excuse slips', () => {
     const { visit } = await seenPatient();
     const slip = (await doctor.post(`/api/visits/${visit.id}/excuse-slips`, { startsOn: today(), endsOn: plusDays(5) })).body.data.slip;
 
-    assert.equal((await doctor.post(`/api/excuse-slips/${slip.id}/end-early`, { endsOn: plusDays(6) })).body.error.code, 'NOT_EARLIER');
+    let moved = await doctor.post(`/api/excuse-slips/${slip.id}/end-early`, { endsOn: plusDays(6) });
+    assert.equal(moved.status, 409);
+    assert.equal(moved.body.error.code, 'NOT_EARLIER');
     assert.equal((await doctor.post(`/api/excuse-slips/${slip.id}/end-early`, { endsOn: plusDays(-1) })).body.error.code, 'BEFORE_START');
     let res = await doctor.post(`/api/excuse-slips/${slip.id}/end-early`, { endsOn: plusDays(2) });
     assert.equal(res.body.data.slip.endsOn, plusDays(2));

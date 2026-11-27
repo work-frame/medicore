@@ -82,10 +82,10 @@ export async function endSlipEarly(id, endsOn, staff, ip) {
     const current = toDate(slip.ends_on);
     const start = toDate(slip.starts_on);
     if (endsOn >= current) {
-      throw new AppError(400, 'NOT_EARLIER', `The new end date must be before the current one (${current}).`);
+      throw new AppError(409, 'NOT_EARLIER', `The new end date must be before the current one (${current}).`);
     }
     if (endsOn < start) {
-      throw new AppError(400, 'BEFORE_START', `The new end date cannot be before the start date (${start}).`);
+      throw new AppError(409, 'BEFORE_START', `The new end date cannot be before the start date (${start}).`);
     }
     await conn.query('UPDATE excuse_slips SET ends_on = ? WHERE id = ?', [endsOn, id]);
     await audit(conn, staff, ip, AuditEvent.EXCUSE_SLIP_ENDED_EARLY, id, {
