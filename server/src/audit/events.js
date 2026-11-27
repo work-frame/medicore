@@ -4,6 +4,7 @@
 
 export const AuditEvent = Object.freeze({
   STAFF_ACCOUNT_CREATED: 'staff_account_created',
+  PATIENT_CREATED: 'patient_created',
 });
 
 export const ActorType = Object.freeze({

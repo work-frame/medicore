@@ -9,7 +9,7 @@ Clinic management system for McPherson University Clinic.
 | Area | State |
 |---|---|
 | Database schema (15 tables, constraints, privileges) | Built and verified |
-| Migration runner, reset, first-admin script | Built and verified |
+| Migration runner, reset, seed, first-admin script | Built and verified |
 | Express API | Not started (planned) |
 | React staff and patient portals | Not started (planned) |
 
@@ -45,7 +45,10 @@ npm run db:setup
 npm run db:migrate
 npm run db:grant
 
-# 5. Create the first administrator (prints a temporary password once)
+# 5. Load fictional demo data: 4 DEV- staff, 8 demo patients, 4,000 synthetic students
+npm run db:seed
+
+# 6. Create the first administrator (prints a temporary password once)
 npm run create-admin
 ```
 
@@ -55,6 +58,19 @@ Check it worked:
 npm run db:status          # expect: 18 applied, 0 pending
 ```
 
+### Development logins
+
+The seed creates four staff accounts. Each logs in with **your own** `DEV_SEED_PASSWORD` from `.env`:
+
+| Staff number | Role |
+|---|---|
+| `DEV-REC01` | Receptionist |
+| `DEV-NUR01` | Nurse |
+| `DEV-DOC01` | Doctor |
+| `DEV-PHA01` | Pharmacist |
+
+The admin comes from `npm run create-admin`, never from the seed.
+
 ## Everyday commands
 
 | Command | What it does | When |
@@ -63,7 +79,8 @@ npm run db:status          # expect: 18 applied, 0 pending
 | `npm run db:status` | Lists applied and pending migrations | Any time; changes nothing |
 | `npm run db:migrate` | Applies new migrations | After every `git pull` |
 | `npm run db:grant` | Re-applies the app user's privileges | After migrations that add tables |
-| `npm run db:reset` | **Deletes all data**, rebuilds the database | Development only; asks you to type the database name |
+| `npm run db:seed` | Loads fictional demo data; skips anything already present | Development only |
+| `npm run db:reset` | **Deletes all data**, rebuilds the database and reseeds it | Development only; asks you to type the database name |
 | `npm run create-admin` | Creates the first administrator | Once, after setup or a reset |
 
 ## Rules for contributors

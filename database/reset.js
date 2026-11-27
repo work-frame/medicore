@@ -18,6 +18,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import mysql from 'mysql2/promise';
 import { ROOT_DIR, connectionSettings, requireEnv } from './lib/env.js';
+import { requireLocalDevelopment } from './lib/dev-guard.js';
 
 function refuse(reason) {
   console.error(`db:reset refused: ${reason}`);
@@ -30,11 +31,8 @@ function run(script) {
 }
 
 async function main() {
+  requireLocalDevelopment('db:reset');
   const { host, port, database } = connectionSettings();
-
-  if (process.env.NODE_ENV !== 'development') refuse('NODE_ENV must be exactly "development".');
-  if (!['127.0.0.1', 'localhost'].includes(host)) refuse(`DB_HOST is "${host}". Reset only runs against this machine.`);
-  if (database !== 'medicore') refuse(`DB_NAME is "${database}". Reset only runs against "medicore".`);
 
   console.log(`This permanently deletes every row in "${database}" on ${host}:${port}.`);
   const rl = createInterface({ input: process.stdin, output: process.stdout });

@@ -1,1 +1,9 @@
 patient_type,matric_number,staff_number,surname,first_name,other_names,sex,date_of_birth,phone
+student,MCU/23/CSC/1043,,Okafor,Adaeze,Chiamaka,female,2005-04-12,08000001043
+student,MCU/24/ACC/2087,,Adebayo,Tolulope,Grace,female,2006-09-03,08000002087
+student,MCU/25/BIO/3112,,Musa,Abdullahi,,male,2007-01-22,08000003112
+student,MCU/22/ECO/0451,,Okafor,Chukwuemeka,Daniel,male,2004-06-30,08000000451
+student,MCU/24/MCB/2205,,Okafor,Ifeoma,,female,2006-11-18,
+student,,,Eze,Chidinma,Blessing,female,2008-03-07,08000004001
+staff,,MCU-STF-0217,Adeyemi,Folake,Titilayo,female,1984-09-05,08000005217
+staff,,MCU-STF-0344,Ibrahim,Sani,,male,1979-02-14,08000005344
