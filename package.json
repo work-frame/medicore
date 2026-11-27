@@ -19,5 +19,8 @@
   "dependencies": {
     "argon2": "^0.45.2",
     "mysql2": "^3.24.6"
+  },
+  "allowScripts": {
+    "argon2@0.45.2": true
   }
 }
