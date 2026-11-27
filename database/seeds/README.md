@@ -1,6 +1,6 @@
 # Demo patient data: instructions
 
-You are writing the **45 fictional patients** MediCore will show in the Wednesday demo. File: `database/seeds/demo-patients.csv`. The header row is already there; add one row per patient under it.
+You are writing the **8 fictional patients** MediCore will use in the Wednesday demo. File: `database/seeds/demo-patients.csv`. The header row is already there; add one row per patient under it.
 
 ## The one rule that matters most
 
@@ -8,10 +8,16 @@ You are writing the **45 fictional patients** MediCore will show in the Wednesda
 
 ## What to write
 
-- **40 students:**
-  - **35 returning students** with a matric number
-  - **5 new freshers** with the matric number left **empty**, because they register at the clinic before getting one
-- **5 staff patients** (lecturers, librarians, security) with a staff number and **no** matric number
+Exactly 8 rows:
+
+| Rows | Who | Why the demo needs them |
+|---|---|---|
+| 3 | Story students A, B and C, each with a matric number | The demo walkthrough follows these three |
+| 2 | Students with the **same surname as Student A** but different first names | Shows MediCore asking staff to pick the right patient when a search matches several |
+| 1 | A new fresher with the matric number left **empty** | Shows a fresher registering before getting a matric number |
+| 2 | Staff patients (for example a lecturer and a librarian) with a staff number and no matric number | Shows staff can be patients too |
+
+Only identity details go in this file. Registration progress, appointments and medication for students A, B and C are created **in the app** during the demo rehearsal, not here.
 
 Mix male and female, and mix Yoruba, Igbo, Hausa and other names.
 
