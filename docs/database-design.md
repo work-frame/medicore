@@ -1,6 +1,6 @@
 # MediCore Database Design
 
-**Status:** ER diagram approved. Identity tables in final review. Clinical, portal and system tables not yet designed.
+**Status:** ER diagram approved. Identity tables approved. `visits`, `vital_signs`, `consultations` in review. Remaining tables not yet designed.
 **Database:** MySQL 8.4 (8.4.13 confirmed locally in Docker)
 **Last updated:** 27 November 2026
 
@@ -15,7 +15,7 @@ These apply to every table unless a table section says otherwise.
 | Rule | Choice | Reason |
 |---|---|---|
 | Primary key | `id BIGINT UNSIGNED AUTO_INCREMENT` | One key type everywhere, so foreign keys always match |
-| Timestamps | `created_at`, `updated_at` as `DATETIME`, stored in UTC | `TIMESTAMP` overflows in 2038; UTC avoids server timezone surprises |
+| Timestamps | `created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP`, `updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`, stored in UTC | MySQL manages both, so the app can never forget them. `TIMESTAMP` overflows in 2038. The app runs `SET time_zone = '+00:00'` on every connection |
 | Character set | `utf8mb4`, collation `utf8mb4_0900_ai_ci` | Supports Yoruba and Igbo accents; searching "Adebayo" matches "Adébáyọ̀" |
 | Engine | InnoDB | Required for foreign keys and transactions |
 | Naming | snake_case, plural table names | |
@@ -169,6 +169,10 @@ CHECK (
 
 Lifecycle: a new account is TRUE plus an expiry. An expired temporary password stays TRUE plus the old expiry, and login is rejected until an admin reissues it. After the user sets their own password, the row becomes FALSE plus NULL.
 
+**Reissuing a temporary password** (staff or patient) replaces `password_hash` and `temporary_password_expires_at`, sets `must_change_password = TRUE`, ends every active session for that user, and writes a `password_issued` audit event, all in one transaction. The existing password is never shown or recoverable.
+
+**First administrator.** Created by a command-line script (`npm run create-admin`) run on the server, never through a web page. It asks for staff number and name, generates a temporary password with Node's `crypto` module, prints it once, and writes an audit event. It refuses to run if an active admin already exists. No default admin account and no password exist in migrations or seed files.
+
 ### 4.2 `patients`
 
 | Column | Type | Null | Rules |
@@ -239,9 +243,123 @@ Both actor fields are filled together, and any status other than `not_digitized`
 
 ---
 
-## 5. Not yet designed
+## 5. Clinical tables, part 1 (in review)
 
-- Clinical: `visits`, `vital_signs`, `consultations`, `prescriptions`, `medication_doses`, `excuse_slips`
+### 5.1 `visits`
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `id` | BIGINT UNSIGNED | No | PK |
+| `patient_id` | BIGINT UNSIGNED | No | FK → `patients.id` |
+| `checked_in_by` | BIGINT UNSIGNED | No | FK → `staff_users.id` |
+| `checked_in_at` | DATETIME | No | Default current time |
+| `status` | VARCHAR(20) | No | Default `open`. `CHECK (status IN ('open','completed','cancelled'))` |
+| `closed_at` | DATETIME | Yes | |
+| `closed_by` | BIGINT UNSIGNED | Yes | FK → `staff_users.id` |
+| `close_reason` | VARCHAR(255) | Yes | Required when `cancelled` |
+| `open_patient_id` | BIGINT UNSIGNED | Yes | Generated: `IF(status = 'open', patient_id, NULL)` STORED, unique |
+| `created_at`, `updated_at` | DATETIME | No | |
+
+**Status meanings:**
+- `completed`: the doctor finished the consultation. Requires a consultation row.
+- `cancelled`: the visit ended without a consultation, because it was opened by mistake or the patient left. `close_reason` says which.
+
+**Constraint `chk_visit_closure`:**
+
+```sql
+CHECK (
+  (status = 'open' AND closed_at IS NULL AND closed_by IS NULL AND close_reason IS NULL)
+  OR
+  (status = 'completed' AND closed_at IS NOT NULL AND closed_by IS NOT NULL)
+  OR
+  (status = 'cancelled' AND closed_at IS NOT NULL AND closed_by IS NOT NULL AND close_reason IS NOT NULL)
+)
+```
+
+**One open visit per patient.** The unique index on generated column `open_patient_id` blocks a second open visit (for example from a double-clicked "Check in"). Closed visits produce NULL, and unique indexes allow many NULLs.
+
+**Enforced in the backend:**
+- Allowed transitions: `open → completed`, `open → cancelled`. A closed visit is never reopened.
+- `closed_by` always comes from the logged-in user's session, never from the request body.
+
+"Pending consultations" on the dashboard = open visits with no consultation row.
+
+### 5.2 `vital_signs`
+
+One row per measurement set. A re-measurement adds a new row.
+
+| Column | Type | Null | Plausibility range |
+|---|---|---|---|
+| `id` | BIGINT UNSIGNED | No | PK |
+| `visit_id` | BIGINT UNSIGNED | No | FK → `visits.id` |
+| `recorded_by` | BIGINT UNSIGNED | No | FK → `staff_users.id` |
+| `recorded_at` | DATETIME | No | Default current time |
+| `temperature_c` | DECIMAL(4,1) | Yes | 30.0 to 45.0 |
+| `systolic_bp` | SMALLINT UNSIGNED | Yes | 50 to 260 |
+| `diastolic_bp` | SMALLINT UNSIGNED | Yes | 30 to 160 |
+| `pulse_bpm` | SMALLINT UNSIGNED | Yes | 20 to 250 |
+| `weight_kg` | DECIMAL(5,1) | Yes | 1.0 to 300.0 |
+| `created_at`, `updated_at` | DATETIME | No | |
+
+**Constraints:**
+- `chk_vitals_not_empty`: at least one of the five readings is NOT NULL.
+- `chk_vitals_bp_pair`: `systolic_bp` and `diastolic_bp` are both NULL or both NOT NULL, and when present `systolic_bp > diastolic_bp`.
+- One range `CHECK` per reading, as listed.
+
+The ranges catch typing errors (375 entered for 37.5). They are not clinical reference ranges and say nothing about whether a reading is normal. They are demo assumptions (A5) for clinic staff to confirm.
+
+No nursing notes column in the MVP. FR-CON-01 asks for vitals only.
+
+### 5.3 `consultations`
+
+Field names follow FR-CON-02.
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `id` | BIGINT UNSIGNED | No | PK |
+| `visit_id` | BIGINT UNSIGNED | No | FK → `visits.id`, unique |
+| `doctor_id` | BIGINT UNSIGNED | No | FK → `staff_users.id` |
+| `presenting_complaint` | TEXT | No | |
+| `findings` | TEXT | Yes | |
+| `diagnosis` | TEXT | Yes | May stay empty, for example while awaiting test results |
+| `treatment_plan` | TEXT | Yes | |
+| `created_at`, `updated_at` | DATETIME | No | |
+
+**A consultation is complete when its visit is `completed`.** A non-empty diagnosis is not required to complete it.
+
+**Enforced in the backend:** `doctor_id` belongs to an active staff user with role `doctor`, and comes from the session. Covered by a test.
+
+### 5.4 Indexes (part 1)
+
+| Table | Index | Serves |
+|---|---|---|
+| `visits` | (`checked_in_at`) | Today's visits |
+| `visits` | (`patient_id`, `checked_in_at`) | A patient's visit history, newest first |
+| `visits` | unique (`open_patient_id`) | One open visit per patient |
+| `visits` | (`status`) | Open visit queue |
+| `vital_signs` | (`visit_id`, `recorded_at`) | Vitals for a visit in order |
+| `consultations` | unique (`visit_id`) | One consultation per visit |
+| `consultations` | (`doctor_id`, `created_at`) | A doctor's recent consultations |
+
+Remaining foreign key columns (`checked_in_by`, `closed_by`, `recorded_by`) get the index MySQL creates automatically.
+
+### 5.5 Clinical corrections
+
+One mechanism for every clinical table, with no per-table history tables:
+
+1. **While the visit is `open`,** staff edit their own entries normally. Notes in progress are not corrections. Each save is still audited.
+2. **After the visit is `completed` or `cancelled`,** ordinary update endpoints reject changes. Changes go through a dedicated correction operation that requires a reason.
+3. **Every clinical change** writes an `audit_logs` row with the actor, time, old values, new values and (for corrections) the reason.
+4. **The record update and its audit row run in the same database transaction.** If the audit insert fails, the clinical change rolls back.
+5. **No clinical row is ever deleted** through the application.
+
+**Database-level protection.** The application connects as a limited MySQL user that has `INSERT` and `SELECT` on `audit_logs` but no `UPDATE` or `DELETE`. Even a bug or an injection in the application cannot alter the audit trail. A separate migration user owns the schema. This requires `audit_logs` to have `old_values` (JSON), `new_values` (JSON) and `reason` columns.
+
+---
+
+## 6. Not yet designed
+
+- Clinical: `prescriptions`, `medication_doses`, `excuse_slips`
 - Portal: `appointments`, `registration_steps`, `patient_registration_progress`
 - System: `audit_logs`, `system_settings`, `clinic_number_sequences`
 - Indexes for all tables
@@ -254,7 +372,7 @@ Decided ahead of design:
 
 ---
 
-## 6. Decisions log and open questions
+## 7. Decisions log and open questions
 
 | # | Item | Status |
 |---|---|---|
@@ -265,9 +383,16 @@ Decided ahead of design:
 | D5 | No copied `patient_id` downstream | Decided |
 | D6 | Name split into `surname`, `first_name`, `other_names` | Decided |
 | D7 | Sequential IDs acceptable; every request checks authorization | Decided |
+| D8 | `updated_at` managed by MySQL `ON UPDATE CURRENT_TIMESTAMP` | Decided |
+| D9 | First admin created by command-line script only | Decided |
+| D10 | Clinical corrections via audit log in the same transaction; reason required after visit closes | Proposed |
+| D11 | App database user cannot update or delete audit rows | Proposed |
+| D12 | No nursing notes in MVP | Decided |
 | A1 | Phone is optional at registration | Demo assumption; confirm with clinic |
 | A2 | Sex values are `male` and `female` | Demo assumption; confirm against clinic form |
 | A3 | One consultation per visit | Demo assumption |
 | A4 | Receptionist opens visits | Demo assumption (FR-VIS-01) |
+| A5 | Vital sign plausibility ranges | Demo assumption; confirm with clinic |
+| A6 | `cancelled` covers visits opened in error and patients who left | Demo assumption |
 | Q1 | Meaning of the clinic number prefix | Open; stored in `system_settings` |
 | Q2 | Does the serial restart each session? | Open; unique full string works either way |
