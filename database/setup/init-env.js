@@ -1,4 +1,4 @@
-// Creates .env from .env.example and fills every blank *_PASSWORD with a random value.
+// Creates .env from .env.example and fills every blank *_PASSWORD and *_SECRET with a random value.
 // Works the same on Linux, macOS and Windows.
 //
 //   npm run env:init
@@ -23,7 +23,7 @@ let filled = 0;
 const output = readFileSync(examplePath, 'utf8')
   .split(/\r?\n/)
   .map((line) => {
-    if (/^[A-Z_]*PASSWORD=$/.test(line)) {
+    if (/^[A-Z_]*(PASSWORD|SECRET)=$/.test(line)) {
       filled += 1;
       return line + randomBytes(24).toString('base64url');
     }
@@ -32,4 +32,4 @@ const output = readFileSync(examplePath, 'utf8')
   .join('\n');
 
 writeFileSync(envPath, output, { mode: 0o600 });
-console.log(`Created .env with ${filled} generated passwords. Never commit this file.`);
+console.log(`Created .env with ${filled} generated passwords and secrets. Never commit this file.`);

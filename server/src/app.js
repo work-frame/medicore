@@ -1,0 +1,48 @@
+// Builds the Express application. index.js starts it; tests build their own copy.
+
+import express from 'express';
+import helmet from 'helmet';
+import { config } from './config.js';
+import { pool } from './db/pool.js';
+import { errorHandler, notFound } from './errors.js';
+import { originCheck } from './middleware/originCheck.js';
+import { sessionMiddleware } from './session.js';
+import { staffAuthRouter } from './auth/staffAuth.routes.js';
+
+// extraRoutes lets tests mount routes before the 404 handler. The app never uses it.
+export function createApp({ extraRoutes } = {}) {
+  const app = express();
+
+  app.set('trust proxy', config.trustProxy);
+  // Security headers; also removes "X-Powered-By: Express". The browser is told to
+  // upgrade requests to HTTPS only when we actually serve HTTPS (tunnel, deployment).
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: { upgradeInsecureRequests: config.cookieSecure ? [] : null },
+      },
+      strictTransportSecurity: config.cookieSecure,
+    })
+  );
+  app.use(express.json({ limit: '100kb' }));
+  app.use(sessionMiddleware);
+  app.use('/api', originCheck);
+
+  // Reports only up or down. Never versions, hostnames or error text.
+  app.get('/api/health', async (req, res) => {
+    try {
+      await pool.query('SELECT 1');
+      res.json({ data: { status: 'ok' } });
+    } catch {
+      res.status(503).json({ data: { status: 'unavailable' } });
+    }
+  });
+
+  app.use('/api/auth/staff', staffAuthRouter);
+
+  if (extraRoutes) extraRoutes(app);
+
+  app.use('/api', notFound);
+  app.use(errorHandler);
+  return app;
+}

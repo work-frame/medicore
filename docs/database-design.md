@@ -155,6 +155,7 @@ erDiagram
 | `must_change_password` | BOOLEAN | No | Default TRUE |
 | `temporary_password_expires_at` | DATETIME | Yes | |
 | `is_active` | BOOLEAN | No | Default TRUE |
+| `auth_version` | INT UNSIGNED | No | Default 0. Added by migration 019 (see below) |
 | `created_at` | DATETIME | No | Default current time |
 | `updated_at` | DATETIME | No | Updated on every change |
 
@@ -171,6 +172,8 @@ CHECK (
 Lifecycle: a new account is TRUE plus an expiry. An expired temporary password stays TRUE plus the old expiry, and login is rejected until an admin reissues it. After the user sets their own password, the row becomes FALSE plus NULL.
 
 **Reissuing a temporary password** (staff or patient) replaces `password_hash` and `temporary_password_expires_at`, sets `must_change_password = TRUE`, ends every active session for that user, and writes a `password_issued` audit event, all in one transaction. The existing password is never shown or recoverable.
+
+**Ending sessions (`auth_version`, migrations 019 and 020).** Sessions are stored as opaque data, so the app cannot look up "every session of user 7". Instead each session records the account's `auth_version` at login, and every request compares it with the current value. Deactivating the account, changing its password or reissuing a temporary password increments `auth_version`, so all older sessions fail on their next request. `patient_accounts` has the same column.
 
 **First administrator.** Created by a command-line script (`npm run create-admin`) run on the server, never through a web page. It asks for staff number and name, generates a temporary password with Node's `crypto` module, prints it once, and writes an audit event. It refuses to run if an active admin already exists. No default admin account and no password exist in migrations or seed files.
 
@@ -232,6 +235,7 @@ Both actor fields are filled together, and any status other than `not_digitized`
 | `must_change_password` | BOOLEAN | No | Default TRUE |
 | `temporary_password_expires_at` | DATETIME | Yes | |
 | `is_active` | BOOLEAN | No | Default TRUE |
+| `auth_version` | INT UNSIGNED | No | Default 0. Added by migration 020 |
 | `created_by` | BIGINT UNSIGNED | No | FK → `staff_users.id` (receptionist who created it) |
 | `created_at` | DATETIME | No | |
 | `updated_at` | DATETIME | No | |
@@ -684,6 +688,8 @@ Foreign keys require parent tables first.
 | `016_seed_system_settings.sql` | Prefix and current session demo values |
 | `017_seed_registration_steps.sql` | Five placeholder steps |
 | `018_create_sessions.sql` | Session store table, using the schema documented by `express-mysql-session`, so the app user never needs `CREATE` |
+| `019_add_staff_auth_version.sql` | `auth_version` on `staff_users` |
+| `020_add_patient_auth_version.sql` | `auth_version` on `patient_accounts` |
 
 **Migrations hold schema and the reference data the app cannot run without.** Fictional patients and staff live in `seeds/`, never in migrations.
 
@@ -781,6 +787,7 @@ Foreign keys require parent tables first.
 | D26 | Advisory lock prevents concurrent migration runs | Decided |
 | D27 | `db:reset` guarded by environment, host, database name and typed confirmation | Decided |
 | D28 | Migrations never run automatically on app startup | Decided |
+| D29 | `auth_version` counter ends all sessions of an account on deactivation or password change | Decided |
 | A1 | Phone is optional at registration | Demo assumption; confirm with clinic |
 | A2 | Sex values are `male` and `female` | Demo assumption; confirm against clinic form |
 | A3 | One consultation per visit | Demo assumption |

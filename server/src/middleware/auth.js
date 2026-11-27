@@ -1,0 +1,62 @@
+// Authentication and authorization for staff routes.
+//
+//   router.post('/patients', ...staffOnly('receptionist', 'admin'), handler)
+//
+// requireStaff re-reads the staff row on EVERY request, so these take effect at once:
+// - a deactivated account loses access on its next request
+// - a changed or reissued password ends every older session (auth_version)
+// - a role change applies immediately
+// A patient session can never pass requireStaff: it checks the session kind.
+
+import { pool } from '../db/pool.js';
+import { AppError } from '../errors.js';
+import { destroySession } from '../session.js';
+
+export async function requireStaff(req, res, next) {
+  const principal = req.session?.principal;
+  if (!principal || principal.kind !== 'staff') {
+    throw new AppError(401, 'NOT_AUTHENTICATED', 'Please log in.');
+  }
+  const [[row]] = await pool.query(
+    `SELECT id, staff_number, surname, first_name, role, is_active, auth_version, must_change_password
+     FROM staff_users WHERE id = ?`,
+    [principal.id]
+  );
+  if (!row || !row.is_active || row.auth_version !== principal.authVersion) {
+    await destroySession(req);
+    throw new AppError(401, 'SESSION_ENDED', 'Your session has ended. Please log in again.');
+  }
+  req.staff = {
+    id: row.id,
+    staffNumber: row.staff_number,
+    surname: row.surname,
+    firstName: row.first_name,
+    role: row.role,
+    mustChangePassword: Boolean(row.must_change_password),
+  };
+  return next();
+}
+
+// A user still on a temporary password may only change it, check who they are, or log out.
+export function requirePasswordChanged(req, res, next) {
+  if (req.staff.mustChangePassword) {
+    throw new AppError(403, 'PASSWORD_CHANGE_REQUIRED', 'Change your temporary password before continuing.');
+  }
+  return next();
+}
+
+export function requireRole(...roles) {
+  return (req, res, next) => {
+    if (!roles.includes(req.staff.role)) {
+      throw new AppError(403, 'FORBIDDEN', 'Your role does not allow this action.');
+    }
+    return next();
+  };
+}
+
+// The usual chain for a staff route. With no roles, any active staff member passes.
+export function staffOnly(...roles) {
+  const chain = [requireStaff, requirePasswordChanged];
+  if (roles.length > 0) chain.push(requireRole(...roles));
+  return chain;
+}

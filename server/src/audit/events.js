@@ -5,6 +5,10 @@
 export const AuditEvent = Object.freeze({
   STAFF_ACCOUNT_CREATED: 'staff_account_created',
   PATIENT_CREATED: 'patient_created',
+  LOGIN_SUCCEEDED: 'login_succeeded',
+  LOGIN_FAILED: 'login_failed',
+  LOGOUT: 'logout_completed',
+  PASSWORD_CHANGED: 'password_changed',
 });
 
 export const ActorType = Object.freeze({
