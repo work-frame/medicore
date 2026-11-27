@@ -8,6 +8,16 @@ import { pool } from '../src/db/pool.js';
 import { sessionStore } from '../src/session.js';
 import { hashPassword } from '../src/lib/passwords.js';
 
+// Hard stop: tests create, change and deactivate accounts. They must only ever run
+// against a database whose name ends in "_test". Running `node --test` directly
+// (without `npm test`, which loads setup-env.js) would otherwise hit the dev database.
+if (!config.db.database.endsWith('_test') || config.nodeEnv !== 'test') {
+  console.error(
+    `Refusing to run tests against "${config.db.database}" (NODE_ENV=${config.nodeEnv}). Use: npm test`
+  );
+  process.exit(1);
+}
+
 export const ORIGIN = config.appOrigins[0];
 export const TEMP_PASSWORD = 'Temp-Pass-123';
 export const NEW_PASSWORD = 'New-Secure-Pass-456';
