@@ -11,7 +11,7 @@ Clinic management system for McPherson University Clinic.
 | Database schema (15 tables, constraints, privileges) | Built and verified |
 | Migration runner, reset, seed, first-admin script | Built and verified |
 | Express API (131 integration tests) | Built and verified; contract in [`docs/API_SPECIFICATION.md`](docs/API_SPECIFICATION.md) |
-| React staff and patient portals | Not started (planned) |
+| React frontend: staff sign-in, password change, dashboard | Built; more screens in progress |
 
 Design documents live in [`docs/`](docs/). Start with [`docs/database-design.md`](docs/database-design.md).
 
@@ -57,6 +57,18 @@ Check it worked:
 ```bash
 npm run db:status          # expect: 18 applied, 0 pending
 ```
+
+### Run the frontend
+
+The React app lives in `client/` and has its own dependencies. In a **second terminal**, with the API running (`npm run dev` in the project folder):
+
+```bash
+cd client
+npm install      # first time only
+npm run dev
+```
+
+Open **http://localhost:5173** (use `localhost`, not `127.0.0.1`: the API only accepts requests from the origins in `APP_ORIGINS`). Vite forwards every `/api` request to the API on port 4000, so the browser sees a single origin and the session cookie works without any extra setup.
 
 ### Development logins
 
