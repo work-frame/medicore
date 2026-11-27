@@ -2,7 +2,7 @@
 
 **Status:** Frozen for the MVP demo (27 November 2026). Changing a path, field name or response shape after this date requires updating this document, the frontend and the tests in the same commit.
 **Base URL:** `/api` (development: `http://127.0.0.1:4000/api`)
-**Tests:** 118 integration tests against real MySQL (`npm test`)
+**Tests:** 125 integration tests against real MySQL (`npm test`)
 
 ---
 
@@ -68,6 +68,22 @@ Error:
 | POST | `/logout` | | `{ message }` |
 
 `staff` = `{ id, staffNumber, surname, firstName, role }`. Wrong password, unknown staff number and deactivated account all return the same `401 INVALID_CREDENTIALS`.
+
+## 3a. Staff account management `/staff` (admin only, FR-AUTH-04)
+
+| Method | Path | Body | Response `data` |
+|---|---|---|---|
+| GET | `/` | | `{ staff: [...] }` active first, then by name |
+| POST | `/` | `{ staffNumber, surname, firstName, role }` | `201 { staff, temporaryPassword, expiresAt }`; `409 STAFF_NUMBER_EXISTS` |
+| PUT | `/:id/role` | `{ role }` | `{ staff }` |
+| POST | `/:id/deactivate` | `{ reason }` | `{ staff }`; their sessions end on their next request; `409 ALREADY_INACTIVE` |
+| POST | `/:id/reissue-password` | | `{ staff, temporaryPassword, expiresAt }`; old password and sessions stop working; `409 ACCOUNT_INACTIVE` |
+
+List item = `{ id, staffNumber, surname, firstName, role, isActive, mustChangePassword, temporaryPasswordExpiresAt, createdAt }`. The temporary password appears only in the create and reissue responses (`Cache-Control: no-store`).
+
+Refused with `409 SELF_CHANGE`: deactivating, changing the role of, or reissuing a password for your own account. Refused with `409 LAST_ADMIN`: removing the last active administrator (only reachable when two admins act on each other at the same moment).
+
+Not included: reactivating an account, editing names or staff numbers.
 
 ## 4. Dashboard
 
@@ -190,5 +206,6 @@ Never returned to patients: diagnoses, findings, treatment plans, vitals, discon
 |---|---|
 | Staff endpoints to create appointments and tick registration steps | Priority 2 |
 | Correcting a closed visit's consultation (with reason) | After the demo |
-| **Staff account management** (admin creates staff, changes roles, deactivates, reissues passwords) | **Priority 1 (FR-AUTH-04), not built yet.** Next backend block. First admin via `npm run create-admin` |
 | Photo upload | v2 |
+| Reactivating a staff account; editing staff names | After the demo |
+| Receptionist reissuing a **patient's** lost temporary password (business rule "Accounts and temporary passwords" 3) | Not built. Workaround for the demo: none needed unless a test student loses theirs |
