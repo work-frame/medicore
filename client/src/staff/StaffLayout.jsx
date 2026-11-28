@@ -2,8 +2,8 @@
 // signed-in person at the bottom. Phones: slim top bar and a slide-in drawer with the same content.
 
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet } from 'react-router';
-import { List, SignOut, X } from '@phosphor-icons/react';
+import { Link, NavLink, Outlet } from 'react-router';
+import { Key, List, SignOut, X } from '@phosphor-icons/react';
 import { useStaffAuth } from '../auth/staffAuthContext.js';
 import { Logo } from '../components/ui.jsx';
 import { ROLE_LABELS } from '../lib/format.js';
@@ -52,19 +52,28 @@ function SidebarContent({ staff, logout, onNavigate }) {
       </nav>
 
       <div className="border-t border-slate-200 p-3">
-        <div className="flex items-center gap-3 px-2 py-1">
+        <div className="flex items-center gap-1 px-1 py-1">
           <span
             aria-hidden="true"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-800"
           >
             {initials(staff)}
           </span>
-          <div className="min-w-0 flex-1">
+          <div className="ml-2 min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-slate-900">
               {staff.firstName} {staff.surname}
             </p>
             <p className="truncate text-xs text-slate-600">{ROLE_LABELS[staff.role]}</p>
           </div>
+          <Link
+            to="/staff/change-password"
+            onClick={onNavigate}
+            aria-label="Change password"
+            title="Change password"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+          >
+            <Key size={20} aria-hidden="true" />
+          </Link>
           <button
             type="button"
             onClick={logout}

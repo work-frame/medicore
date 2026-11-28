@@ -1,8 +1,8 @@
 // Frame for the student portal. Phones (most students): top bar plus a bottom tab bar within
 // thumb reach. Wider screens: the same tabs sit under the header.
 
-import { NavLink, Outlet } from 'react-router';
-import { CalendarBlank, FileText, House, Pill, SignOut } from '@phosphor-icons/react';
+import { Link, NavLink, Outlet } from 'react-router';
+import { CalendarBlank, FileText, House, Key, Pill, SignOut } from '@phosphor-icons/react';
 import { usePatientAuth } from '../auth/patientAuthContext.js';
 import { Logo } from '../components/ui.jsx';
 
@@ -25,6 +25,14 @@ export default function PortalLayout() {
             <span className="hidden truncate text-sm text-slate-700 sm:inline">
               {patient.firstName} {patient.surname}
             </span>
+            <Link
+              to="/portal/change-password"
+              aria-label="Change password"
+              title="Change password"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100"
+            >
+              <Key size={20} aria-hidden="true" />
+            </Link>
             <button
               type="button"
               onClick={logout}
