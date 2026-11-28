@@ -83,6 +83,10 @@ The seed creates four staff accounts. Each logs in with **your own** `DEV_SEED_P
 | `DEV-DOC01` | Doctor |
 | `DEV-PHA01` | Pharmacist |
 
+Staff sign in at **http://localhost:5173/staff/login**. Students use the portal at **http://localhost:5173/portal/login**.
+
+**Student logins.** Seeded students have no portal account until reception gives them one: sign in as `DEV-REC01`, open the student's record, then **Create portal account**. The temporary password is shown once. The student signs in with their matric number or clinic number (short forms like `MCU/2026/2027/6` work) and must choose a new password straight away.
+
 The admin comes from `npm run create-admin`, never from the seed.
 
 ## Everyday commands

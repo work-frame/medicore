@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router';
-import { api, setUnauthorizedHandler } from '../lib/api.js';
+import { api, onUnauthorized } from '../lib/api.js';
 import { FullPageSpinner } from '../components/ui.jsx';
 import { StaffAuthContext, useStaffAuth } from './staffAuthContext.js';
 
@@ -25,11 +25,13 @@ export function StaffAuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    setUnauthorizedHandler((error) => {
-      setNotice(error.code === 'SESSION_ENDED' ? error.message : 'Your session has ended. Please log in again.');
-      setState(SIGNED_OUT);
-    });
-    return () => setUnauthorizedHandler(null);
+    return onUnauthorized(
+      (path) => !path.startsWith('/patient/'),
+      (error) => {
+        setNotice(error.code === 'SESSION_ENDED' ? error.message : 'Your session has ended. Please log in again.');
+        setState(SIGNED_OUT);
+      }
+    );
   }, []);
 
   const login = useCallback(async (staffNumber, password) => {

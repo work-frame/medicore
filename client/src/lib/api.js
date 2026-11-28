@@ -23,10 +23,14 @@ export class ApiError extends Error {
   }
 }
 
-let unauthorizedHandler = null;
+// Who to tell when a request comes back 401 (session gone). The staff side and the student
+// portal each register for their own API paths, so each sends people to its own sign-in page.
+const unauthorizedHandlers = new Set();
 
-export function setUnauthorizedHandler(handler) {
-  unauthorizedHandler = handler;
+export function onUnauthorized(appliesTo, handler) {
+  const entry = { appliesTo, handler };
+  unauthorizedHandlers.add(entry);
+  return () => unauthorizedHandlers.delete(entry);
 }
 
 async function request(method, path, body) {
@@ -57,8 +61,8 @@ async function request(method, path, body) {
       e.message ?? 'Something went wrong. Please try again.',
       e.details
     );
-    if (response.status === 401 && unauthorizedHandler && !path.startsWith('/auth/')) {
-      unauthorizedHandler(error);
+    if (response.status === 401 && !path.startsWith('/auth/')) {
+      for (const { appliesTo, handler } of unauthorizedHandlers) if (appliesTo(path)) handler(error);
     }
     throw error;
   }

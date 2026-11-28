@@ -3,7 +3,12 @@
 
 import { Logo } from './ui.jsx';
 
-export default function AuthShell({ title, subtitle, children, footer }) {
+const PANEL_TEXT = {
+  staff: 'Registration, consultations and prescriptions in one place, for every member of the clinic team.',
+  student: 'Your medication times, excuse slips and clinic appointments, on your phone.',
+};
+
+export default function AuthShell({ title, subtitle, children, footer, audience = 'staff' }) {
   return (
     <div className="grid min-h-[100dvh] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <aside className="relative hidden overflow-hidden bg-brand-800 text-white lg:flex lg:flex-col lg:justify-between lg:p-12">
@@ -20,7 +25,7 @@ export default function AuthShell({ title, subtitle, children, footer }) {
         <div className="relative max-w-md">
           <p className="text-3xl font-semibold leading-tight tracking-tight">McPherson University Clinic</p>
           <p className="mt-4 text-base leading-relaxed text-brand-100">
-            Registration, consultations and prescriptions in one place, for every member of the clinic team.
+            {PANEL_TEXT[audience]}
           </p>
         </div>
         <p className="relative text-sm text-brand-200">Demo system. All patient records are fictional.</p>
