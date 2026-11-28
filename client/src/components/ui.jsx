@@ -235,7 +235,13 @@ export function ChoiceCards({ legend, name, value, onChange, options, error, col
 }
 
 // A temporary password shown exactly once. Copy button; the value is never stored anywhere.
-export function OneTimeSecret({ value, expiresAt, loginWith }) {
+export function OneTimeSecret({
+  value,
+  expiresAt,
+  loginWith,
+  title = 'Portal password for the student',
+  note = "Shown once. Write it on the student's slip or read it to them now. It cannot be shown again.",
+}) {
   const [copied, setCopied] = useState(false);
   async function copy() {
     try {
@@ -248,10 +254,8 @@ export function OneTimeSecret({ value, expiresAt, loginWith }) {
   }
   return (
     <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 sm:p-5">
-      <p className="text-sm font-semibold text-amber-950">Portal password for the student</p>
-      <p className="mt-1 text-sm text-amber-900">
-        Shown once. Write it on the student's slip or read it to them now. It cannot be shown again.
-      </p>
+      <p className="text-sm font-semibold text-amber-950">{title}</p>
+      <p className="mt-1 text-sm text-amber-900">{note}</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <code className="rounded-lg bg-white px-3 py-2 font-mono text-xl font-semibold tracking-wider text-slate-900 ring-1 ring-amber-300 select-all">
           {value}

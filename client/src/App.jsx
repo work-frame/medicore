@@ -14,6 +14,7 @@ import VisitQueuePage from './staff/visits/VisitQueuePage.jsx';
 import VisitPage from './staff/visits/VisitPage.jsx';
 import PharmacyPage from './staff/pharmacy/PharmacyPage.jsx';
 import PrescriptionPage from './staff/pharmacy/PrescriptionPage.jsx';
+import StaffAccountsPage from './staff/admin/StaffAccountsPage.jsx';
 
 function NotFound() {
   return (
@@ -51,6 +52,9 @@ export default function App() {
           </Route>
           <Route element={<RequireRole roles={['pharmacist', 'doctor', 'nurse']} />}>
             <Route path="prescriptions/:id" element={<PrescriptionPage />} />
+          </Route>
+          <Route element={<RequireRole roles={['admin']} />}>
+            <Route path="accounts" element={<StaffAccountsPage />} />
           </Route>
           <Route path="patients" element={<PatientSearchPage />} />
           <Route element={<RequireRole roles={['receptionist', 'admin']} />}>
