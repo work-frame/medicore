@@ -95,20 +95,26 @@ A quick tunnel gives your laptop a temporary public `https://….trycloudflare.c
 
 One-time install (Arch): `sudo pacman -S cloudflared`
 
-Each session, in order:
+Each session uses **three terminals, all left running**. A Ctrl+C in the wrong one stops that piece.
 
 ```bash
 # Terminal A: build the app and serve it on 127.0.0.1:4173
 cd client && npm run build && npm run preview
 
-# Terminal B: open the tunnel; copy the https://….trycloudflare.com address it prints
-cloudflared tunnel --url http://127.0.0.1:4173
+# Terminal B: open the tunnel. Wait for "Registered tunnel connection".
+# The address is saved to /tmp/medicore-cloudflared.log for terminal C.
+npm run tunnel
 
-# Terminal C (stop the normal `npm run dev` first): the API in tunnel mode
-TUNNEL_URL=https://the-address.trycloudflare.com npm run dev:tunnel
+# Terminal C (stop the normal `npm run dev` first): the API in tunnel mode.
+# Reads the address from that log; prints "API accepting requests from https://…".
+npm run dev:tunnel
 ```
 
-Open the tunnel address on **both** the phone and the laptop. In tunnel mode the session cookie is HTTPS-only, so `localhost:5173` will not keep you signed in. When done: Ctrl+C in all three terminals, then go back to `npm run dev`.
+Open the address printed by terminal C on the phone **and** on the laptop. In tunnel mode the session cookie is HTTPS-only, so `localhost:5173` will not keep you signed in.
+
+If the phone shows **Cloudflare error 1033**, cloudflared (terminal B) is not running or not yet registered. If sign-in says the request **did not come from MediCore**, terminal C was started with an old address: Ctrl+C it and run `npm run dev:tunnel` again. A new tunnel always means a new address.
+
+When done: Ctrl+C in all three terminals, then go back to `npm run dev` and `cd client && npm run dev`.
 
 ## Everyday commands
 
