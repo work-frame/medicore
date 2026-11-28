@@ -1,29 +1,45 @@
 {
-  "name": "client",
+  "name": "medicore",
+  "version": "0.1.0",
   "private": true,
-  "version": "0.0.0",
+  "description": "MediCore: clinic management system for McPherson University Clinic (demo)",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "lint": "oxlint",
-    "preview": "vite preview"
+    "env:init": "node database/setup/init-env.js",
+    "db:setup": "node database/setup/create-database-and-users.js",
+    "db:migrate": "node database/migrate.js",
+    "db:status": "node database/migrate.js --status",
+    "db:grant": "node database/setup/grant-app-privileges.js",
+    "db:seed": "node database/seeds/demo-data.js",
+    "db:reset": "node database/reset.js",
+    "create-admin": "node server/scripts/create-admin.js",
+    "dev": "node --watch server/src/index.js",
+    "tunnel": "cloudflared tunnel --url http://127.0.0.1:4173 2>&1 | tee /tmp/medicore-cloudflared.log",
+    "dev:tunnel": "URL=${TUNNEL_URL:-$(grep -oE 'https://[a-z0-9]+(-[a-z0-9]+)+\\.trycloudflare\\.com' /tmp/medicore-cloudflared.log 2>/dev/null | head -1)}; [ -n \"$URL\" ] || { echo 'No tunnel address found. Start npm run tunnel in another terminal first.'; exit 1; }; echo \"API accepting requests from $URL\"; COOKIE_SECURE=true TRUST_PROXY=loopback APP_ORIGINS=http://localhost:5173,$URL node --watch server/src/index.js",
+    "start": "node server/src/index.js",
+    "test": "node --import ./server/test/setup-env.js --test --test-concurrency=1 \"server/test/**/*.test.js\"",
+    "db:test-prepare": "node database/setup/prepare-test-db.js",
+    "pretest": "npm run db:test-prepare --silent"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "^5.3.0",
-    "@fontsource-variable/geist-mono": "^5.3.0",
-    "@phosphor-icons/react": "^2.1.10",
-    "@tailwindcss/vite": "^4.3.5",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-router": "^8.5.3",
-    "tailwindcss": "^4.3.5"
+    "argon2": "^0.45.2",
+    "express": "^5.3.0",
+    "express-mysql-session": "^3.0.3",
+    "express-rate-limit": "^8.7.5",
+    "express-session": "^1.19.0",
+    "helmet": "^8.3.0",
+    "mysql2": "^3.24.6",
+    "zod": "^4.6.7"
   },
-  "devDependencies": {
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "oxlint": "^1.94.0",
-    "vite": "^8.4.0"
+  "overrides": {
+    "express-mysql-session": {
+      "mysql2": "$mysql2"
+    }
+  },
+  "allowScripts": {
+    "argon2@0.45.2": true
   }
 }
