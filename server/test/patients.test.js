@@ -308,6 +308,18 @@ describe('portal password issue and reissue', () => {
     assert.equal(ok.body.data.mustChangePassword, true);
   });
 
+  test('student password minimum is 8 characters: 7 refused, exactly 8 accepted', async () => {
+    const { patient, portalAccount } = (await receptionist.post('/api/patients', student())).body.data;
+    const phone = client();
+    await phone.post('/api/auth/patient/login', { identifier: patient.clinicNumber, password: portalAccount.temporaryPassword });
+    let res = await phone.post('/api/auth/patient/change-password', { currentPassword: portalAccount.temporaryPassword, newPassword: 'Abcd123' });
+    assert.equal(res.status, 400);
+    assert.match(res.body.error.details[0].message, /at least 8 characters/);
+    res = await phone.post('/api/auth/patient/change-password', { currentPassword: portalAccount.temporaryPassword, newPassword: 'Abcd1234' });
+    assert.equal(res.status, 200);
+    assert.equal((await phone.get('/api/patient/me')).status, 200);
+  });
+
   test('reissue: old password and old sessions stop working; new password forces a change; nothing secret is audited', async () => {
     const { patient, portalAccount } = (await receptionist.post('/api/patients', student())).body.data;
     const phone = client();

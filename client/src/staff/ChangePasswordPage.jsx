@@ -88,7 +88,7 @@ export default function ChangePasswordPage() {
             name="newPassword"
             type="password"
             autoComplete="new-password"
-            hint="At least 10 characters. Must not contain your staff number."
+            hint="At least 8 characters. Must not contain your staff number."
             value={form.newPassword}
             onChange={update}
             error={fieldErrors.newPassword}

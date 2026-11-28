@@ -63,7 +63,7 @@ Error:
 | Method | Path | Body | Response `data` |
 |---|---|---|---|
 | POST | `/login` | `{ staffNumber, password }` | `{ staff, mustChangePassword }` |
-| POST | `/change-password` | `{ currentPassword, newPassword }` (min 10, must not contain staff number) | `{ message }` |
+| POST | `/change-password` | `{ currentPassword, newPassword }` (min 8, must not contain staff number) | `{ message }` |
 | GET | `/me` | | `{ staff, mustChangePassword }` |
 | POST | `/logout` | | `{ message }` |
 
@@ -183,7 +183,7 @@ Conflicts: `TOO_MANY_DOSES` (more than timesPerDay × durationDays), `DOSE_TIME_
 | Method | Path | Body | Response `data` |
 |---|---|---|---|
 | POST | `/login` | `{ identifier, password }` (matric or clinic number) | `{ patient, mustChangePassword }` |
-| POST | `/change-password` | `{ currentPassword, newPassword }` (min 10, must not contain matric or clinic number) | `{ message }` |
+| POST | `/change-password` | `{ currentPassword, newPassword }` (min 8, must not contain matric or clinic number) | `{ message }` |
 | GET | `/me` | | `{ patient, mustChangePassword }` |
 | POST | `/logout` | | `{ message }` |
 

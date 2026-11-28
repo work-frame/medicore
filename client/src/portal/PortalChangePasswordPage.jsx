@@ -90,7 +90,7 @@ export default function PortalChangePasswordPage() {
             name="newPassword"
             type="password"
             autoComplete="new-password"
-            hint="At least 10 characters. Must not contain your matric or clinic number."
+            hint="At least 8 characters. Must not contain your matric or clinic number."
             value={form.newPassword}
             onChange={update}
             error={fieldErrors.newPassword}

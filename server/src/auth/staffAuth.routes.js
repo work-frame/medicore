@@ -13,7 +13,7 @@ import { AppError } from '../errors.js';
 import { validateBody } from '../middleware/validate.js';
 import { requireStaff } from '../middleware/auth.js';
 import { config } from '../config.js';
-import { hashPassword, verifyPassword } from '../lib/passwords.js';
+import { hashPassword, MIN_PASSWORD_LENGTH, verifyPassword } from '../lib/passwords.js';
 import { writeAudit } from '../audit/audit.js';
 import { ActorType, AuditEvent } from '../audit/events.js';
 import { destroySession, regenerateSession, saveSession, SESSION_COOKIE_NAME } from '../session.js';
@@ -37,7 +37,7 @@ const loginLimiter = rateLimit({
     next(new AppError(429, 'TOO_MANY_ATTEMPTS', 'Too many failed attempts. Wait 15 minutes and try again.')),
 });
 
-const PASSWORD_RULES = 'at least 10 characters';
+const PASSWORD_RULES = `at least ${MIN_PASSWORD_LENGTH} characters`;
 
 function publicStaff(row) {
   return {
@@ -122,7 +122,7 @@ staffAuthRouter.post('/login', loginLimiter, validateBody(loginSchema), async (r
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required.').max(200),
-  newPassword: z.string().min(10, `New password must be ${PASSWORD_RULES}.`).max(128),
+  newPassword: z.string().min(MIN_PASSWORD_LENGTH, `New password must be ${PASSWORD_RULES}.`).max(128),
 });
 
 staffAuthRouter.post('/change-password', requireStaff, validateBody(changePasswordSchema), async (req, res) => {

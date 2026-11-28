@@ -17,7 +17,7 @@ import { AppError } from '../errors.js';
 import { validateBody } from '../middleware/validate.js';
 import { requirePatient } from '../middleware/auth.js';
 import { config } from '../config.js';
-import { hashPassword, verifyPassword } from '../lib/passwords.js';
+import { hashPassword, MIN_PASSWORD_LENGTH, verifyPassword } from '../lib/passwords.js';
 import { writeAudit } from '../audit/audit.js';
 import { ActorType, AuditEvent } from '../audit/events.js';
 import { destroySession, regenerateSession, saveSession, SESSION_COOKIE_NAME } from '../session.js';
@@ -129,7 +129,7 @@ patientAuthRouter.post('/login', loginLimiter, validateBody(loginSchema), async 
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required.').max(200),
-  newPassword: z.string().min(10, 'New password must be at least 10 characters.').max(128),
+  newPassword: z.string().min(MIN_PASSWORD_LENGTH, `New password must be at least ${MIN_PASSWORD_LENGTH} characters.`).max(128),
 });
 
 patientAuthRouter.post('/change-password', requirePatient, validateBody(changePasswordSchema), async (req, res) => {

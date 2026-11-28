@@ -7,6 +7,10 @@ import argon2 from 'argon2';
 // How long a temporary password stays valid (docs/database-design.md 4.1).
 export const TEMP_PASSWORD_TTL_HOURS = 72;
 
+// Shortest password a person may choose for themselves (staff and students alike).
+// Guessing is slowed by the login throttle and Argon2id hashing.
+export const MIN_PASSWORD_LENGTH = 8;
+
 // No look-alike characters (0/O, 1/l/I), because staff read these aloud or copy them
 // from a printed slip.
 const TEMP_PASSWORD_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';

@@ -108,6 +108,10 @@ describe('temporary password and password change', () => {
 
     res = await c.post('/api/auth/staff/change-password', { currentPassword: TEMP_PASSWORD, newPassword: 'short' });
     assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    // The minimum is 8: seven characters are refused.
+    res = await c.post('/api/auth/staff/change-password', { currentPassword: TEMP_PASSWORD, newPassword: 'Abcd123' });
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.match(res.body.error.details[0].message, /at least 8 characters/);
     res = await c.post('/api/auth/staff/change-password', { currentPassword: 'wrong', newPassword: NEW_PASSWORD });
     assert.equal(res.body.error.code, 'WRONG_PASSWORD');
     res = await c.post('/api/auth/staff/change-password', { currentPassword: TEMP_PASSWORD, newPassword: TEMP_PASSWORD });
