@@ -273,3 +273,38 @@ export function OneTimeSecret({ value, expiresAt, loginWith }) {
     </div>
   );
 }
+
+// Multi-line text with the same label, hint and error layout as Field.
+export function TextArea({ label, name, error, hint, className = '', rows = 3, ...props }) {
+  const id = `field-${name}`;
+  const describedBy = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ') || undefined;
+  return (
+    <div className={`space-y-1.5 ${className}`}>
+      <label htmlFor={id} className="block text-sm font-medium text-slate-800">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        name={name}
+        rows={rows}
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={describedBy}
+        className={`block w-full rounded-lg border bg-white px-3 py-2.5 text-base leading-relaxed text-slate-900 shadow-sm shadow-slate-900/5 placeholder:text-slate-500 focus:outline-none focus:ring-3 focus:ring-brand-600/20 read-only:bg-slate-50 ${
+          error ? 'border-red-600 focus:border-red-600' : 'border-slate-300 focus:border-brand-600'
+        }`}
+        {...props}
+      />
+      {hint && !error && (
+        <p id={`${id}-hint`} className="text-sm text-slate-600">
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p id={`${id}-error`} className="flex items-start gap-1.5 text-sm text-red-700">
+          <WarningCircle size={16} weight="fill" className="mt-0.5 shrink-0" aria-hidden="true" />
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

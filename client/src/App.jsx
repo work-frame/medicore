@@ -10,6 +10,8 @@ import DashboardPage from './staff/DashboardPage.jsx';
 import PatientSearchPage from './staff/patients/PatientSearchPage.jsx';
 import RegisterPatientPage from './staff/patients/RegisterPatientPage.jsx';
 import PatientRecordPage from './staff/patients/PatientRecordPage.jsx';
+import VisitQueuePage from './staff/visits/VisitQueuePage.jsx';
+import VisitPage from './staff/visits/VisitPage.jsx';
 
 function NotFound() {
   return (
@@ -40,6 +42,8 @@ export default function App() {
       <Route element={<RequireStaff />}>
         <Route path="/staff" element={<StaffLayout />}>
           <Route index element={<DashboardPage />} />
+          <Route path="visits" element={<VisitQueuePage />} />
+          <Route path="visits/:id" element={<VisitPage />} />
           <Route path="patients" element={<PatientSearchPage />} />
           <Route element={<RequireRole roles={['receptionist', 'admin']} />}>
             <Route path="patients/new" element={<RegisterPatientPage />} />

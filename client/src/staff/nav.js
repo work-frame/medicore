@@ -2,12 +2,13 @@
 // permissions (docs/API_SPECIFICATION.md). A link appears only when its page is BUILT:
 // no buttons that lead nowhere (brief, Rule 6). Add items here as screens are finished.
 
-import { SquaresFour, UsersThree } from '@phosphor-icons/react';
+import { ClipboardText, SquaresFour, UsersThree } from '@phosphor-icons/react';
 
 export const ALL_STAFF = ['admin', 'receptionist', 'nurse', 'doctor', 'pharmacist'];
 
 export const NAV_ITEMS = [
   { to: '/staff', label: 'Dashboard', icon: SquaresFour, roles: ALL_STAFF, end: true },
+  { to: '/staff/visits', label: 'Visits', icon: ClipboardText, roles: ALL_STAFF },
   { to: '/staff/patients', label: 'Patients', icon: UsersThree, roles: ALL_STAFF },
 ];
 

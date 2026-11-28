@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
-import { ArrowLeft, Key, SignIn } from '@phosphor-icons/react';
+import { ArrowLeft, CaretRight, Key, SignIn } from '@phosphor-icons/react';
 import { api } from '../../lib/api.js';
 import { formatDate, formatDateTime } from '../../lib/format.js';
 import { useStaffAuth } from '../../auth/staffAuthContext.js';
@@ -325,18 +325,24 @@ export default function PatientRecordPage() {
         ) : (
           <ul className="divide-y divide-slate-100">
             {visits.map((v) => (
-              <li key={v.id} className="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4 sm:px-5">
-                <div className="min-w-0">
-                  <p className="font-medium text-slate-900">{formatDateTime(v.checkedInAt)}</p>
-                  {v.diagnosis && <p className="mt-0.5 text-sm text-slate-700">Diagnosis: {v.diagnosis}</p>}
-                  {v.status === 'cancelled' && v.closeReason && (
-                    <p className="mt-0.5 text-sm text-slate-600">Reason: {v.closeReason}</p>
-                  )}
-                  {v.closedAt && <p className="mt-0.5 text-sm text-slate-600">Closed {formatDateTime(v.closedAt)}</p>}
-                </div>
-                <div>
-                  <Badge tone={VISIT_TONES[v.status]}>{VISIT_STATUS_LABELS[v.status]}</Badge>
-                </div>
+              <li key={v.id}>
+                <Link
+                  to={`/staff/visits/${v.id}`}
+                  className="flex flex-col gap-1 px-4 py-3.5 transition-colors hover:bg-slate-50 sm:flex-row sm:items-start sm:justify-between sm:gap-4 sm:px-5"
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium text-slate-900">{formatDateTime(v.checkedInAt)}</p>
+                    {v.diagnosis && <p className="mt-0.5 text-sm text-slate-700">Diagnosis: {v.diagnosis}</p>}
+                    {v.status === 'cancelled' && v.closeReason && (
+                      <p className="mt-0.5 text-sm text-slate-600">Reason: {v.closeReason}</p>
+                    )}
+                    {v.closedAt && <p className="mt-0.5 text-sm text-slate-600">Closed {formatDateTime(v.closedAt)}</p>}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge tone={VISIT_TONES[v.status]}>{VISIT_STATUS_LABELS[v.status]}</Badge>
+                    <CaretRight size={16} className="text-slate-400" aria-hidden="true" />
+                  </div>
+                </Link>
               </li>
             ))}
           </ul>

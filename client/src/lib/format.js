@@ -29,3 +29,14 @@ export const ROLE_LABELS = {
   doctor: 'Doctor',
   pharmacist: 'Pharmacist',
 };
+
+// Time since a moment, for queues: "4 min", "1 h 20 min". `now` is passed in so a list
+// can refresh every row from one clock.
+export function formatWaited(iso, now = Date.now()) {
+  if (!iso) return '';
+  const minutes = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
