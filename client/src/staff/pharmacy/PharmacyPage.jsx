@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { CaretLeft, CaretRight } from '@phosphor-icons/react';
+import { CaretLeft, CaretRight, MagnifyingGlass } from '@phosphor-icons/react';
 import { api } from '../../lib/api.js';
 import { formatDate, formatTime } from '../../lib/format.js';
 import { addDays, lagosToday, toLagosLocal } from '../../lib/clinicTime.js';
@@ -12,6 +12,51 @@ import { filingName } from '../../lib/patients.js';
 import { DOSE_STATUS, frequencyText } from '../../lib/prescriptions.js';
 import { Alert, Badge, Button, PageHeader, Skeleton } from '../../components/ui.jsx';
 import DoseActions from './DoseActions.jsx';
+
+// Find a patient in the lists already on screen: every word typed must appear in the name,
+// clinic, matric or staff number, or the drug. Runs in the browser only (no request, no audit entry).
+function matches(find, patient, drugName) {
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const text = [patient.firstName, patient.otherNames, patient.surname, patient.clinicNumber, patient.matricNumber, patient.staffNumber, drugName]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  return words.every((w) => text.includes(w));
+}
+
+function FindBox({ value, onChange }) {
+  return (
+    <div className="relative mb-4">
+      <label htmlFor="pharmacy-find" className="sr-only">
+        Find a patient or drug
+      </label>
+      <MagnifyingGlass size={20} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+      <input
+        id="pharmacy-find"
+        type="search"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Name, clinic number, matric number or drug"
+        autoComplete="off"
+        spellCheck={false}
+        className="block min-h-11 w-full rounded-lg border border-slate-300 bg-white pl-10 pr-3 text-base text-slate-900 shadow-sm shadow-slate-900/5 placeholder:text-slate-500 focus:border-brand-600 focus:outline-none focus:ring-3 focus:ring-brand-600/20"
+      />
+    </div>
+  );
+}
+
+function NoMatch({ find, onClear }) {
+  return (
+    <div className="rounded-xl border border-dashed border-slate-300 px-6 py-10 text-center">
+      <p className="font-medium text-slate-900">Nothing matches "{find}"</p>
+      <p className="mt-1 text-sm text-slate-600">Check the spelling, or try the surname or clinic number alone.</p>
+      <button type="button" onClick={onClear} className="mt-3 min-h-11 text-sm font-semibold text-brand-700 hover:underline hover:underline-offset-4">
+        Show everyone
+      </button>
+    </div>
+  );
+}
 
 function Tabs({ value, onChange, options, label }) {
   return (
@@ -58,7 +103,7 @@ function Empty({ title, children }) {
 
 // ------------------------------------------------------------------ doses for a day
 
-function DosesTab({ date, status, setParam }) {
+function DosesTab({ date, status, setParam, find, setFind }) {
   const [answer, setAnswer] = useState({ key: null, doses: null, error: null });
   const [tick, setTick] = useState(0);
   const [notice, setNotice] = useState(null);
@@ -84,10 +129,11 @@ function DosesTab({ date, status, setParam }) {
 
   const loaded = answer.key?.startsWith(`${date}|${status}|`);
   const doses = loaded ? answer.doses : null;
+  const shown = (doses ?? []).filter((d) => matches(find, d.patient, d.drugName));
 
   // Group by clock time so a 08:00 round is one block.
   const groups = [];
-  for (const d of doses ?? []) {
+  for (const d of shown) {
     const t = formatTime(d.scheduledAt);
     if (!groups.length || groups.at(-1).time !== t) groups.push({ time: t, doses: [] });
     groups.at(-1).doses.push(d);
@@ -137,6 +183,8 @@ function DosesTab({ date, status, setParam }) {
 
       {!loaded ? (
         <ListSkeleton />
+      ) : doses && doses.length > 0 && shown.length === 0 ? (
+        <NoMatch find={find} onClear={() => setFind('')} />
       ) : doses && doses.length === 0 ? (
         <Empty title={status === 'scheduled' ? `No doses due ${date === today ? 'today' : `on ${formatDate(date)}`}` : `No ${DOSE_STATUS[status].label.toLowerCase()} doses on ${formatDate(date)}`}>
           {status === 'scheduled' && 'Doses appear here once a prescription has a schedule.'}
@@ -191,7 +239,7 @@ function DosesTab({ date, status, setParam }) {
 
 // ------------------------------------------------------------------ active prescriptions
 
-function PrescriptionsTab() {
+function PrescriptionsTab({ find, setFind }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
 
@@ -211,8 +259,10 @@ function PrescriptionsTab() {
   if (data.length === 0) return <Empty title="No active prescriptions">Prescriptions appear here when a doctor writes one.</Empty>;
 
   const needsSchedule = (p) => p.frequencyType === 'scheduled' && p.progress.total === 0;
-  const sorted = [...data].sort((a, b) => Number(needsSchedule(b)) - Number(needsSchedule(a)));
-  const waiting = data.filter(needsSchedule).length;
+  const sorted = [...data]
+    .filter((p) => matches(find, p.patient, p.drugName))
+    .sort((a, b) => Number(needsSchedule(b)) - Number(needsSchedule(a)));
+  const waiting = sorted.filter(needsSchedule).length; // only what the search shows
 
   return (
     <div>
@@ -223,7 +273,8 @@ function PrescriptionsTab() {
           </Alert>
         </div>
       )}
-      <ul className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-900/5">
+      {sorted.length === 0 && <NoMatch find={find} onClear={() => setFind('')} />}
+      <ul className={`overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-900/5 ${sorted.length ? '' : 'hidden'}`}>
         {sorted.map((p) => (
           <li key={p.id} className="border-b border-slate-100 last:border-0">
             <Link
@@ -266,6 +317,8 @@ export default function PharmacyPage() {
   const tab = params.get('tab') === 'prescriptions' ? 'prescriptions' : 'doses';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date') : lagosToday();
   const status = ['scheduled', 'given', 'missed'].includes(params.get('status')) ? params.get('status') : 'scheduled';
+  // Kept when switching tabs, so a student found under Prescriptions is still found under Doses.
+  const [find, setFind] = useState('');
 
   const setParam = (name, value) => {
     const next = new URLSearchParams(params);
@@ -287,7 +340,12 @@ export default function PharmacyPage() {
           ]}
         />
       </div>
-      {tab === 'doses' ? <DosesTab date={date} status={status} setParam={setParam} /> : <PrescriptionsTab />}
+      <FindBox value={find} onChange={setFind} />
+      {tab === 'doses' ? (
+        <DosesTab date={date} status={status} setParam={setParam} find={find} setFind={setFind} />
+      ) : (
+        <PrescriptionsTab find={find} setFind={setFind} />
+      )}
     </section>
   );
 }
