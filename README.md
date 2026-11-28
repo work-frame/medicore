@@ -89,6 +89,27 @@ Staff sign in at **http://localhost:5173/staff/login**. Students use the portal 
 
 The admin comes from `npm run create-admin`, never from the seed.
 
+## Testing on a phone (Cloudflare quick tunnel)
+
+A quick tunnel gives your laptop a temporary public `https://….trycloudflare.com` address, so someone can test on their own phone. It serves the **production build** through `vite preview` (never the dev server). The address changes every time the tunnel starts, and it only works while your laptop is awake and online. Only fictional data, and stop the tunnel when testing is done.
+
+One-time install (Arch): `sudo pacman -S cloudflared`
+
+Each session, in order:
+
+```bash
+# Terminal A: build the app and serve it on 127.0.0.1:4173
+cd client && npm run build && npm run preview
+
+# Terminal B: open the tunnel; copy the https://….trycloudflare.com address it prints
+cloudflared tunnel --url http://127.0.0.1:4173
+
+# Terminal C (stop the normal `npm run dev` first): the API in tunnel mode
+TUNNEL_URL=https://the-address.trycloudflare.com npm run dev:tunnel
+```
+
+Open the tunnel address on **both** the phone and the laptop. In tunnel mode the session cookie is HTTPS-only, so `localhost:5173` will not keep you signed in. When done: Ctrl+C in all three terminals, then go back to `npm run dev`.
+
 ## Everyday commands
 
 | Command | What it does | When |

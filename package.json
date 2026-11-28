@@ -17,6 +17,7 @@
     "db:reset": "node database/reset.js",
     "create-admin": "node server/scripts/create-admin.js",
     "dev": "node --watch server/src/index.js",
+    "dev:tunnel": "COOKIE_SECURE=true TRUST_PROXY=loopback APP_ORIGINS=http://localhost:5173,${TUNNEL_URL:?Set TUNNEL_URL to the https://....trycloudflare.com address} node --watch server/src/index.js",
     "start": "node server/src/index.js",
     "test": "node --import ./server/test/setup-env.js --test --test-concurrency=1 \"server/test/**/*.test.js\"",
     "db:test-prepare": "node database/setup/prepare-test-db.js",
