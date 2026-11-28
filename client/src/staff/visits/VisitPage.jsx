@@ -10,10 +10,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ArrowLeft, CheckCircle, XCircle } from '@phosphor-icons/react';
 import { api } from '../../lib/api.js';
-import { formatDate, formatDateTime, formatTime, formatWaited } from '../../lib/format.js';
+import { formatDateTime, formatTime, formatWaited } from '../../lib/format.js';
 import { ageFrom, CLINICAL, fullName, SEX_LABELS, VISIT_STATUS_LABELS } from '../../lib/patients.js';
 import { useStaffAuth } from '../../auth/staffAuthContext.js';
 import { Alert, Badge, Button, Field, PageHeader, Panel, Skeleton, TextArea } from '../../components/ui.jsx';
+import PrescriptionsPanel from './PrescriptionsPanel.jsx';
+import SlipsPanel from './SlipsPanel.jsx';
 
 const VISIT_TONES = { open: 'brand', completed: 'success', cancelled: 'neutral' };
 const CANCELLERS = ['receptionist', 'nurse', 'doctor'];
@@ -30,11 +32,11 @@ function BackToVisits() {
 // ------------------------------------------------------------------ vitals
 
 const VITAL_FIELDS = [
-  { name: 'temperatureC', label: 'Temperature', unit: '°C', step: '0.1', placeholder: '36.8' },
-  { name: 'systolicBp', label: 'BP systolic', unit: 'mmHg', step: '1', placeholder: '120' },
-  { name: 'diastolicBp', label: 'BP diastolic', unit: 'mmHg', step: '1', placeholder: '80' },
-  { name: 'pulseBpm', label: 'Pulse', unit: 'bpm', step: '1', placeholder: '72' },
-  { name: 'weightKg', label: 'Weight', unit: 'kg', step: '0.1', placeholder: '64.5' },
+  { name: 'temperatureC', label: 'Temperature', unit: '°C', step: '0.1' },
+  { name: 'systolicBp', label: 'BP systolic', unit: 'mmHg', step: '1' },
+  { name: 'diastolicBp', label: 'BP diastolic', unit: 'mmHg', step: '1' },
+  { name: 'pulseBpm', label: 'Pulse', unit: 'bpm', step: '1' },
+  { name: 'weightKg', label: 'Weight', unit: 'kg', step: '0.1' },
 ];
 const EMPTY_VITALS = Object.fromEntries(VITAL_FIELDS.map((f) => [f.name, '']));
 
@@ -131,7 +133,6 @@ function VitalsPanel({ visitId, vitals, canRecord, onRecorded }) {
                   type="text"
                   inputMode="decimal"
                   autoComplete="off"
-                  placeholder={f.placeholder}
                   className={f.name === 'weightKg' ? 'col-span-2 sm:col-span-1' : ''}
                   value={form[f.name]}
                   onChange={update}
@@ -290,63 +291,6 @@ function ConsultationForm({ visitId, consultation, onChanged }) {
       </div>
       <p className="text-sm text-slate-600">Completing closes the visit. Notes cannot be changed after that.</p>
     </form>
-  );
-}
-
-// ------------------------------------------------------------------ prescriptions and slips (read-only here)
-
-function PrescriptionsPanel({ prescriptions }) {
-  return (
-    <Panel title="Prescriptions">
-      {prescriptions.length === 0 ? (
-        <p className="p-4 text-sm text-slate-600 sm:p-5">None for this visit.</p>
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {prescriptions.map((p) => (
-            <li key={p.id} className="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between sm:px-5">
-              <div className="min-w-0">
-                <p className="font-semibold text-slate-900">
-                  {p.drugName} <span className="font-normal text-slate-700">{p.dose}</span>
-                </p>
-                <p className="text-sm text-slate-600">
-                  {p.frequencyType === 'scheduled' ? `${p.timesPerDay} times a day` : 'As needed'}, {p.durationDays}{' '}
-                  {p.durationDays === 1 ? 'day' : 'days'}
-                  {p.frequencyType === 'scheduled' && p.progress.total > 0 && `. ${p.progress.given} of ${p.progress.total} doses given`}
-                </p>
-                {p.instructions && <p className="mt-0.5 text-sm text-slate-700">{p.instructions}</p>}
-              </div>
-              <Badge tone={p.status === 'active' ? 'brand' : p.status === 'completed' ? 'success' : 'neutral'}>
-                {p.status[0].toUpperCase() + p.status.slice(1)}
-              </Badge>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Panel>
-  );
-}
-
-function SlipsPanel({ slips }) {
-  return (
-    <Panel title="Excuse slips">
-      {slips.length === 0 ? (
-        <p className="p-4 text-sm text-slate-600 sm:p-5">None for this visit.</p>
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {slips.map((s) => (
-            <li key={s.id} className="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-              <div>
-                <p className="font-mono font-semibold text-slate-900">{s.referenceCode}</p>
-                <p className="text-sm text-slate-600">
-                  {formatDate(s.startsOn)} to {formatDate(s.endsOn)}
-                </p>
-              </div>
-              {s.revoked ? <Badge tone="danger">Revoked</Badge> : <Badge tone="success">Valid</Badge>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </Panel>
   );
 }
 
@@ -540,8 +484,26 @@ export default function VisitPage() {
               )}
             </Panel>
           )}
-          {data.prescriptions && <PrescriptionsPanel prescriptions={data.prescriptions} />}
-          <SlipsPanel slips={excuseSlips} />
+          {data.prescriptions && (
+            <PrescriptionsPanel
+              key={`rx-${version}`}
+              visitId={visit.id}
+              prescriptions={data.prescriptions}
+              isDoctor={isDoctor}
+              canPrescribe={isDoctor && isOpen && hasConsultation}
+              needsConsultation={isDoctor && isOpen && !hasConsultation}
+              onChanged={changed}
+            />
+          )}
+          <SlipsPanel
+            key={`slips-${version}`}
+            visitId={visit.id}
+            slips={excuseSlips}
+            isDoctor={isDoctor}
+            canIssue={isDoctor && hasConsultation && visit.status !== 'cancelled'}
+            needsConsultation={!hasConsultation && visit.status !== 'cancelled'}
+            onChanged={changed}
+          />
         </div>
 
         {/* Phones: vitals first (short, read before the notes). Wide screens: right-hand column. */}
