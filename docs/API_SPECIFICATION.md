@@ -2,7 +2,7 @@
 
 **Status:** Frozen for the MVP demo (27 November 2026, final backend freeze). Changing a path, field name or response shape after this date requires updating this document, the frontend and the tests in the same commit.
 **Base URL:** `/api` (development: `http://127.0.0.1:4000/api`)
-**Tests:** 131 integration tests against a separate MySQL test database, `medicore_test`, rebuilt from the migrations before every run (`npm test`)
+**Tests:** 137 integration tests against a separate MySQL test database, `medicore_test`, rebuilt from the migrations before every run (`npm test`)
 
 ---
 
@@ -100,6 +100,9 @@ Not included: reactivating an account, editing names or staff numbers.
 | GET | `/:id` | Any staff | | `{ patient, portalAccount, visits }` |
 | PUT | `/:id/digitization` | Nurse, doctor | `{ status: "not_digitized" \| "partial" \| "complete" }` | `{ patient }` |
 | POST | `/:id/reissue-password` | Receptionist, admin | | `201` account created / `200` reissued `{ created, portalAccount }`; `409 NO_PORTAL_ACCOUNT` (staff patient) `\| ACCOUNT_INACTIVE` |
+| GET | `/:id/registration-progress` | Any staff | | `{ completed, total, steps: [{ id, name, description, done, completedAt, completedBy }] }`; `409 NOT_A_STUDENT` |
+| POST | `/:id/registration-progress/:stepId` | Receptionist, nurse, doctor, admin | | Marks the step done (a second tick changes nothing); returns the progress; `404 STEP_NOT_FOUND`, `409 NOT_A_STUDENT` |
+| POST | `/:id/registration-progress/:stepId/undo` | Receptionist, nurse, doctor, admin | `{ reason }` (3 to 255 chars) | Removes the tick, audited with the reason; `409 STEP_NOT_DONE` |
 
 **Register body:**
 
@@ -207,7 +210,7 @@ Never returned to patients: diagnoses, findings, treatment plans, vitals, discon
 
 | Feature | Status |
 |---|---|
-| Staff endpoints to create appointments and tick registration steps | Priority 2 |
+| Staff endpoints to create appointments | Priority 2 |
 | Correcting a closed visit's consultation (with reason) | After the demo |
 | Photo upload | v2 |
 | Reactivating a staff account; editing staff names | After the demo |

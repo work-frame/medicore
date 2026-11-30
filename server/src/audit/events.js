@@ -29,6 +29,8 @@ export const AuditEvent = Object.freeze({
   EXCUSE_SLIP_ISSUED: 'excuse_slip_issued',
   EXCUSE_SLIP_ENDED_EARLY: 'excuse_slip_ended_early',
   EXCUSE_SLIP_REVOKED: 'excuse_slip_revoked',
+  REGISTRATION_STEP_COMPLETED: 'registration_step_completed',
+  REGISTRATION_STEP_UNDONE: 'registration_step_undone',
   LOGIN_SUCCEEDED: 'login_succeeded',
   LOGIN_FAILED: 'login_failed',
   LOGOUT: 'logout_completed',

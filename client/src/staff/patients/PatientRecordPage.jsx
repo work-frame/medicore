@@ -20,6 +20,7 @@ import {
   VISIT_STATUS_LABELS,
 } from '../../lib/patients.js';
 import { Alert, Badge, Button, OneTimeSecret, PageHeader, Panel, Skeleton } from '../../components/ui.jsx';
+import RegistrationPanel from './RegistrationPanel.jsx';
 
 const VISIT_TONES = { open: 'brand', completed: 'success', cancelled: 'neutral' };
 
@@ -318,6 +319,8 @@ export default function PatientRecordPage() {
       {patient.patientType === 'student' && (
         <PortalPanel patient={patient} portalAccount={portalAccount} canManage={canFrontDesk} onIssued={load} />
       )}
+
+      {patient.patientType === 'student' && <RegistrationPanel patientId={patient.id} role={staff.role} />}
 
       <Panel title="Visits">
         {visits.length === 0 ? (

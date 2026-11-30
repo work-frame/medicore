@@ -5,6 +5,9 @@
 //   GET  /:id      the patient's record          any staff (diagnoses: nurse, doctor)
 //   PUT  /:id/digitization   set digitization status   nurse, doctor
 //   POST /:id/reissue-password   new portal password (creates the account if missing)   receptionist, admin
+//   GET  /:id/registration-progress                 fresher steps, done or pending   any staff
+//   POST /:id/registration-progress/:stepId         mark a step done                  receptionist, nurse, doctor, admin
+//   POST /:id/registration-progress/:stepId/undo    unmark it, with a reason          receptionist, nurse, doctor, admin
 //
 // Identifiers are stored upper-case and trimmed, so "mcu/23/csc/1043 " and
 // "MCU/23/CSC/1043" are the same student.
@@ -18,6 +21,7 @@ import { validateBody } from '../middleware/validate.js';
 import {
   getPatientRecord, issuePortalPassword, registerPatient, searchPatients, setDigitizationStatus,
 } from './patients.service.js';
+import { completeStep, getRegistrationProgress, undoStep } from '../registration/registration.service.js';
 
 export const patientsRouter = Router();
 
@@ -144,3 +148,40 @@ patientsRouter.post('/:id/reissue-password', ...staffOnly('receptionist', 'admin
   res.set('Cache-Control', 'no-store'); // the temporary password is in this response only
   res.status(result.created ? 201 : 200).json({ data: result });
 });
+
+// ------------------------------------------------------------------ fresher registration steps
+
+// Pharmacists have no part in clinic registration.
+const REGISTRATION_ROLES = ['receptionist', 'nurse', 'doctor', 'admin'];
+
+patientsRouter.get('/:id/registration-progress', ...staffOnly(), async (req, res) => {
+  res.json({ data: await getRegistrationProgress(idParam(req.params.id, 'Patient')) });
+});
+
+patientsRouter.post('/:id/registration-progress/:stepId', ...staffOnly(...REGISTRATION_ROLES), async (req, res) => {
+  const data = await completeStep(idParam(req.params.id, 'Patient'), idParam(req.params.stepId, 'Registration step'), req.staff, req.ip);
+  res.json({ data });
+});
+
+const undoSchema = z.object({
+  reason: z
+    .string()
+    .transform((v) => v.trim())
+    .pipe(z.string().min(3, 'Give a reason of at least 3 characters.').max(255, 'Reason: at most 255 characters.')),
+});
+
+patientsRouter.post(
+  '/:id/registration-progress/:stepId/undo',
+  ...staffOnly(...REGISTRATION_ROLES),
+  validateBody(undoSchema),
+  async (req, res) => {
+    const data = await undoStep(
+      idParam(req.params.id, 'Patient'),
+      idParam(req.params.stepId, 'Registration step'),
+      req.body.reason,
+      req.staff,
+      req.ip
+    );
+    res.json({ data });
+  }
+);
