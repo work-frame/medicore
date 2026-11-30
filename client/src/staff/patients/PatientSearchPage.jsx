@@ -1,6 +1,8 @@
 // Find a patient (FR-PAT-03). Any staff member.
 // The query lives in the URL (?q=&page=), so Back returns to the same results and a search can be shared.
-// Searches run on Enter, not on every keystroke: each search is written to the audit log.
+// Results appear as you type, once you pause for SEARCH_PAUSE_MS. Each search is written to the
+// audit log, so we wait for the pause instead of searching on every key press: typing
+// "balogun temi" logs one or two searches, not twelve. Enter searches straight away.
 
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -11,6 +13,20 @@ import { ageFrom, filingName, FRONT_DESK, SEX_LABELS, TYPE_LABELS } from '../../
 import { Alert, Badge, Button, PageHeader, Skeleton } from '../../components/ui.jsx';
 
 const PAGE_SIZE = 20;
+const SEARCH_PAUSE_MS = 350;
+
+// Clinic registration status for students: done, part way, or not started.
+function RegistrationBadge({ registration }) {
+  if (!registration || registration.total === 0) return null;
+  const { completed, total } = registration;
+  if (completed >= total) return <Badge tone="success">Registered</Badge>;
+  if (completed === 0) return <Badge tone="neutral">Not started</Badge>;
+  return (
+    <Badge tone="warning">
+      Steps {completed} of {total}
+    </Badge>
+  );
+}
 
 function ResultRow({ patient }) {
   const age = ageFrom(patient.dateOfBirth);
@@ -32,8 +48,9 @@ function ResultRow({ patient }) {
           <p className="truncate text-slate-900">{patient.clinicNumber}</p>
           {secondId && <p className="truncate text-slate-600">{secondId}</p>}
         </div>
-        <div>
+        <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
           <Badge tone={patient.patientType === 'staff' ? 'brand' : 'neutral'}>{TYPE_LABELS[patient.patientType]}</Badge>
+          <RegistrationBadge registration={patient.registration} />
         </div>
       </Link>
     </li>
@@ -69,18 +86,28 @@ export default function PatientSearchPage() {
   const inputRef = useRef(null);
   const canRegister = FRONT_DESK.includes(staff.role);
 
-  // Keep the box in step with the URL when Back/Forward changes it.
+  // Keep the box in step with the URL when Back/Forward changes it. Leave it alone when the
+  // URL only caught up with what is being typed (a trailing space must not be swallowed).
   const [lastQ, setLastQ] = useState(q);
   if (lastQ !== q) {
     setLastQ(q);
-    setInput(q);
+    if (input.trim() !== q) setInput(q);
   }
+
+  // Search once typing pauses. replace: true, so Back is not filled with half-typed names.
+  useEffect(() => {
+    const value = input.trim();
+    if (value === q) return undefined;
+    if (value.length === 1) return undefined;
+    const timer = setTimeout(() => setParams(value ? { q: value } : {}, { replace: true }), SEARCH_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [input, q, setParams]);
 
   const key = q.trim().length >= 2 ? `${q}|${page}` : null;
   const current = answer.key === key;
   const loading = key !== null && !current;
-  // While a new page loads, keep the previous results on screen (dimmed) instead of flashing.
-  const result = key === null ? null : current ? answer.result : answer.result && answer.key?.startsWith(`${q}|`) ? answer.result : null;
+  // While new results load, keep the previous ones on screen (dimmed) instead of flashing.
+  const result = key === null ? null : answer.result;
   const error = localError ?? (current ? answer.error : null);
 
   useEffect(() => {
@@ -170,7 +197,7 @@ export default function PatientSearchPage() {
           </div>
         )}
 
-        {result && result.total === 0 && (
+        {result && result.total === 0 && !loading && (
           <div className="rounded-xl border border-slate-200 bg-white px-6 py-10 text-center">
             <p className="font-medium text-slate-900">No patient matches "{q}"</p>
             <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">
@@ -198,7 +225,7 @@ export default function PatientSearchPage() {
               <div className="hidden grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] gap-4 border-b border-slate-100 bg-slate-50 px-5 py-2.5 text-xs font-medium text-slate-600 sm:grid">
                 <span>Name</span>
                 <span>Clinic and matric or staff number</span>
-                <span>Type</span>
+                <span className="text-right">Type and clinic registration</span>
               </div>
               <ul className="divide-y divide-slate-100">
                 {result.results.map((p) => (

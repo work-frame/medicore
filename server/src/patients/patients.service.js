@@ -198,6 +198,24 @@ export async function searchPatients(q, page, pageSize, staff, ip) {
     );
   }
 
+  // Clinic registration progress for the students on this page only (at most pageSize rows),
+  // so staff can tell at a glance who has finished. Staff patients have no steps: null.
+  const registration = new Map();
+  const studentIds = rows.filter((r) => r.patient_type === 'student').map((r) => r.id);
+  if (studentIds.length > 0) {
+    const [[{ steps }]] = await pool.query('SELECT COUNT(*) AS steps FROM registration_steps WHERE is_active = TRUE');
+    const [done] = await pool.query(
+      `SELECT pr.patient_id, COUNT(*) AS completed
+       FROM patient_registration_progress pr
+       JOIN registration_steps s ON s.id = pr.step_id AND s.is_active = TRUE
+       WHERE pr.patient_id IN (?)
+       GROUP BY pr.patient_id`,
+      [studentIds]
+    );
+    const byPatient = new Map(done.map((d) => [d.patient_id, Number(d.completed)]));
+    for (const id of studentIds) registration.set(id, { completed: byPatient.get(id) ?? 0, total: Number(steps) });
+  }
+
   await writeAudit(null, {
     actorType: ActorType.STAFF,
     actorId: staff.id,
@@ -209,7 +227,7 @@ export async function searchPatients(q, page, pageSize, staff, ip) {
 
   return {
     matchType,
-    results: rows.map(toSummary),
+    results: rows.map((r) => ({ ...toSummary(r), registration: registration.get(r.id) ?? null })),
     page,
     pageSize,
     total,

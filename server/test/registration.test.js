@@ -133,4 +133,27 @@ describe('registration steps', () => {
     r = await receptionist.get('/api/patients/999999/registration-progress');
     assert.equal(r.status, 404);
   });
+
+  test('search results show each student\'s registration progress; staff patients show none', async () => {
+    const { patient } = await newStudent();
+    const stepId = await firstStepId();
+    await receptionist.post(`/api/patients/${patient.id}/registration-progress/${stepId}`);
+    const [[{ steps }]] = await pool.query('SELECT COUNT(*) AS steps FROM registration_steps WHERE is_active = TRUE');
+
+    const res = await nurse.get(`/api/patients/search?q=${encodeURIComponent(patient.clinicNumber)}`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.data.results[0].registration, { completed: 1, total: Number(steps) });
+
+    const staffRes = await receptionist.post('/api/patients', {
+      registrationPath: 'new',
+      patientType: 'staff',
+      staffNumber: randomTag('STF'),
+      surname: 'Okon',
+      firstName: 'Efe',
+      sex: 'male',
+      dateOfBirth: '1980-06-01',
+    });
+    const found = await nurse.get(`/api/patients/search?q=${encodeURIComponent(staffRes.body.data.patient.clinicNumber)}`);
+    assert.equal(found.body.data.results[0].registration, null);
+  });
 });

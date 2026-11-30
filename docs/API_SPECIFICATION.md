@@ -2,7 +2,7 @@
 
 **Status:** Frozen for the MVP demo (27 November 2026, final backend freeze). Changing a path, field name or response shape after this date requires updating this document, the frontend and the tests in the same commit.
 **Base URL:** `/api` (development: `http://127.0.0.1:4000/api`)
-**Tests:** 137 integration tests against a separate MySQL test database, `medicore_test`, rebuilt from the migrations before every run (`npm test`)
+**Tests:** 138 integration tests against a separate MySQL test database, `medicore_test`, rebuilt from the migrations before every run (`npm test`)
 
 ---
 
@@ -96,7 +96,7 @@ Not included: reactivating an account, editing names or staff numbers.
 | Method | Path | Who | Body / query | Response `data` |
 |---|---|---|---|---|
 | POST | `/` | Receptionist, admin | see below | `201 { patient, portalAccount }` |
-| GET | `/search` | Any staff | `?q=` (2–100 chars) `&page=1&pageSize=20` (max 50) | `{ matchType, results, page, pageSize, total, totalPages }` |
+| GET | `/search` | Any staff | `?q=` (2–100 chars) `&page=1&pageSize=20` (max 50) | `{ matchType, results, page, pageSize, total, totalPages }`; each student result has `registration: { completed, total }` (clinic registration steps), staff patients `null` |
 | GET | `/:id` | Any staff | | `{ patient, portalAccount, visits }` |
 | PUT | `/:id/digitization` | Nurse, doctor | `{ status: "not_digitized" \| "partial" \| "complete" }` | `{ patient }` |
 | POST | `/:id/reissue-password` | Receptionist, admin | | `201` account created / `200` reissued `{ created, portalAccount }`; `409 NO_PORTAL_ACCOUNT` (staff patient) `\| ACCOUNT_INACTIVE` |
