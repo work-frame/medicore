@@ -13,6 +13,12 @@ import { connectionSettings, requireEnv, requireIdentifier } from '../lib/env.js
 
 const READ_WRITE = ['SELECT', 'INSERT', 'UPDATE'];
 
+// Lookup tables the design calls admin-editable (docs/database-design.md 7.2, 8.2).
+// No admin screen edits them yet, so the app may only read them; until one exists,
+// they change through migrations. The PR that adds the admin screen, with its
+// authorization checks, audit logging and tests, is where INSERT and UPDATE come back.
+const READ_ONLY = ['SELECT'];
+
 // DELETE appears only where the design deletes rows. The database itself therefore
 // refuses to delete a patient, consultation, prescription or audit row.
 const TABLE_PRIVILEGES = {
@@ -26,10 +32,10 @@ const TABLE_PRIVILEGES = {
   medication_doses: READ_WRITE,
   excuse_slips: READ_WRITE,
   appointments: READ_WRITE,
-  registration_steps: READ_WRITE,
+  registration_steps: READ_ONLY,
   patient_registration_progress: [...READ_WRITE, 'DELETE'],
   audit_logs: ['SELECT', 'INSERT'],
-  system_settings: READ_WRITE,
+  system_settings: READ_ONLY,
   clinic_number_sequences: READ_WRITE,
   sessions: [...READ_WRITE, 'DELETE'],
   schema_migrations: [], // the app has no business reading or changing this

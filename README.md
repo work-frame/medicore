@@ -144,6 +144,7 @@ The passwords in the workflow are throwaway values for a database that exists on
 ## Rules for contributors
 
 - **Never commit `.env`.** It holds real passwords. `git status` must never list it.
+- **`main` takes changes only through pull requests.** Work on a branch; GitHub refuses the merge until `server` and `client` pass on the latest `main`. This applies to admins too.
 - **Never edit a migration that has been applied.** Put the fix in a new numbered file. The runner refuses to continue if an applied file changes.
 - **One table per migration file.** MySQL cannot roll back `CREATE TABLE`.
 - **Fictional data only.** No real student names, matric numbers or medical details, ever.
