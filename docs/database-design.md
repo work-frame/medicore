@@ -547,6 +547,8 @@ Seeded by migration with the five placeholder steps from the requirements docume
 
 **Enforced in the backend:** the last active step cannot be deactivated, so progress never divides by zero.
 
+**Today:** the table is designed to be admin-editable, but no admin screen edits it yet. `medicore_app` may only read it (9.6), and steps change through new migrations until the admin screen exists.
+
 ### 7.3 `patient_registration_progress`
 
 | Column | Type | Null | Rules |
@@ -615,6 +617,8 @@ Allowed keys (whitelisted in the backend; admin-only; every change audited):
 | `current_academic_session` | `2026/2027` |
 
 Both are demo values. Confirm the real prefix and the university's academic calendar before any real registration.
+
+**Today:** the table is designed to be admin-editable, but no admin screen edits it yet. `medicore_app` may only read it (9.6), and a setting changes through a new migration until the admin screen exists. `current_academic_session` needs that once a year.
 
 ### 8.3 `clinic_number_sequences`
 
@@ -738,6 +742,7 @@ Foreign keys require parent tables first.
 |---|---|
 | All application tables except below | `SELECT`, `INSERT`, `UPDATE` |
 | `audit_logs` | `SELECT`, `INSERT` |
+| `registration_steps`, `system_settings` | `SELECT` only, until the admin screen exists (7.2, 8.2). Its PR adds `INSERT`, `UPDATE`, never `DELETE` without a specific requirement |
 | `patient_registration_progress`, `sessions` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
 | `schema_migrations` | none |
 
