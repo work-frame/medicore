@@ -1,0 +1,94 @@
+# Runs the server tests and the client checks on every pull request and every
+# push to main. The rules for this file, checked by
+# server/test/ci-workflow.test.js:
+#   - every action is pinned to a full commit SHA; the tag is in a comment
+#   - the token can only read the repository; no step uses a secret
+#   - MySQL is the image docker-compose.yml runs, with the same time zone
+# The passwords below are throwaway values for a database that exists only
+# inside this run, reachable only from the runner itself. They protect nothing
+# and are not secrets. Real passwords live only in each developer's .env.
+# To update an action: git ls-remote https://github.com/OWNER/REPO 'refs/tags/vN*'
+# gives each tag's commit; read what changed before pasting the new SHA.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      MYSQL_ROOT_PASSWORD: ci-root-password
+      DB_HOST: 127.0.0.1
+      DB_PORT: "3306"
+      DB_NAME: medicore_test
+      DB_MIGRATOR_USER: medicore_migrator
+      DB_MIGRATOR_PASSWORD: ci-migrator-password
+      DB_APP_USER: medicore_app
+      DB_APP_PASSWORD: ci-app-password
+      SESSION_SECRET: ci-session-secret-not-a-real-secret-0123456789
+      APP_ORIGINS: http://localhost:5173
+      COOKIE_SECURE: "false"
+      TRUST_PROXY: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.x"
+          package-manager-cache: false
+      # The npm that reads "allowScripts" in package.json, as on the laptop:
+      # only argon2's install script may run.
+      - run: npm install -g npm@12.0.2 && npm --version
+      # Started like docker-compose.yml starts it (a service container can't
+      # take the --default-time-zone argument).
+      - name: Start MySQL
+        run: |
+          docker run -d --name medicore-mysql \
+            -e MYSQL_ROOT_PASSWORD \
+            -p 127.0.0.1:3306:3306 \
+            mysql:8.4 --default-time-zone=+00:00
+          for i in $(seq 1 60); do
+            if docker exec medicore-mysql mysqladmin ping -h 127.0.0.1 --silent; then
+              echo "MySQL is up after about $((i * 2)) s"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs medicore-mysql | tail -40
+          echo "MySQL did not start within 120 s"
+          exit 1
+      - run: npm ci
+      - run: npm test
+
+  client:
+    name: client
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.x"
+          package-manager-cache: false
+      - run: npm install -g npm@12.0.2 && npm --version
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build

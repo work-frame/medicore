@@ -130,6 +130,17 @@ When done: Ctrl+C in all three terminals, then go back to `npm run dev` and `cd 
 | `npm run dev` | Starts the API on http://127.0.0.1:4000, restarting on changes | While developing |
 | `npm test` | Rebuilds the separate `medicore_test` database, then runs every API test against it. Never touches your dev data | Before every commit |
 
+## Continuous integration
+
+GitHub Actions runs `.github/workflows/ci.yml` on every pull request and every push to `main`:
+
+| Check | Runs |
+|---|---|
+| `server` | `npm ci` and `npm test` against a throwaway `mysql:8.4`, started like `docker-compose.yml` starts it |
+| `client` | `npm ci`, `npm run lint` and `npm run build` in `client/` |
+
+The passwords in the workflow are throwaway values for a database that exists only during the run. They are not secrets, and no real password ever goes into the workflow. `server/test/ci-workflow.test.js` keeps the workflow's rules: actions pinned to full commit SHAs, a read-only token, no secrets, a time limit on every job, and the same MySQL image and time zone as `docker-compose.yml`.
+
 ## Rules for contributors
 
 - **Never commit `.env`.** It holds real passwords. `git status` must never list it.
